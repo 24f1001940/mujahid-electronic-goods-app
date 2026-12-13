@@ -5,10 +5,10 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import Fuse from 'fuse.js';
 import {
   Search, Mic, Sun, Moon, Lock, Unlock, Eye, EyeOff, ShoppingCart,
-  Trash2, Upload, Printer, Wrench, Package, QrCode, Layers,
-  MapPin, BookOpen, TrendingUp, Database, History, Store, Info,
-  Compass, Wallet, Cloud, Smartphone, ShoppingBag, X,
-  LayoutDashboard, Tag, Star, User, Heart, Plus, Minus
+  Trash2, Upload, Wrench, Package, QrCode, Layers, MapPin,
+  BookOpen, TrendingUp, Database, History, Store, Info, Compass,
+  Wallet, Cloud, Smartphone, ShoppingBag, X, LayoutDashboard,
+  Tag, Star, User, Heart, Plus, Minus, ArrowRight, ArrowLeft
 } from 'lucide-react';
 import {
   db,
@@ -27,6 +27,7 @@ import {
   CustomerAuthWalletModal,
   getPricingMeta
 } from '@/components/StorefrontModals';
+import AnalyticsCharts from '@/components/AnalyticsCharts';
 
 export default function MujahidElectronicApp() {
   // Navigation & Theme State
@@ -87,6 +88,7 @@ export default function MujahidElectronicApp() {
   const [reviewRequests, setReviewRequests] = useState([]);
   const [redeemRequests, setRedeemRequests] = useState([]);
   const [walletTopups, setWalletTopups] = useState([]);
+  const [stockMovements, setStockMovements] = useState([]);
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,11 +97,12 @@ export default function MujahidElectronicApp() {
   const [isListening, setIsListening] = useState(false);
   const [showSecretCost, setShowSecretCost] = useState(false);
 
-  // Admin POS Cart & Checkout States
+  // Admin POS 2-Step Billing & Checkout States
+  const [posStep, setPosStep] = useState('ITEMS'); // 'ITEMS' | 'PAYMENT'
   const [cart, setCart] = useState([]);
-  const [custName, setCustName] = useState(SHOP_CONFIG.defaultTestCustomer.name);
-  const [custPhone, setCustPhone] = useState(SHOP_CONFIG.defaultTestCustomer.phone);
-  const [custEmail, setCustEmail] = useState(SHOP_CONFIG.defaultTestCustomer.email);
+  const [custName, setCustName] = useState('');
+  const [custPhone, setCustPhone] = useState('');
+  const [custEmail, setCustEmail] = useState('');
   const [extraDiscount, setExtraDiscount] = useState(0);
   const [paidAmountInput, setPaidAmountInput] = useState('');
   const [cashPaidInput, setCashPaidInput] = useState('');
@@ -117,9 +120,9 @@ export default function MujahidElectronicApp() {
   });
   const [newQr, setNewQr] = useState({ name: '', upiId: '', customQrImage: '' });
   const [newRepair, setNewRepair] = useState({
-    customerName: 'Test Customer',
-    customerPhone: '9625035483',
-    customerEmail: 'pluakalu@gmail.com',
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
     itemName: '',
     estimatedCost: '',
     advancePaid: ''
@@ -128,7 +131,7 @@ export default function MujahidElectronicApp() {
   const [newCoupon, setNewCoupon] = useState({ code: '', type: 'PERCENT', value: '10', minOrder: '300' });
 
   const refreshAllData = useCallback(async () => {
-    const [p, q, r, inv, kh, exp, raw, ord, cp, rv, rd, wt] = await Promise.all([
+    const [p, q, r, inv, kh, exp, raw, ord, cp, rv, rd, wt, sm] = await Promise.all([
       db.products.toArray(),
       db.qrs.toArray(),
       db.repairs.reverse().toArray(),
@@ -140,7 +143,8 @@ export default function MujahidElectronicApp() {
       db.coupons.toArray(),
       db.reviewRequests.reverse().toArray(),
       db.redeemRequests.reverse().toArray(),
-      db.walletTopups.reverse().toArray()
+      db.walletTopups.reverse().toArray(),
+      db.stockMovements.reverse().toArray()
     ]);
     setProducts(p);
     setQrs(q);
@@ -154,6 +158,7 @@ export default function MujahidElectronicApp() {
     setReviewRequests(rv);
     setRedeemRequests(rd);
     setWalletTopups(wt);
+    setStockMovements(sm);
     if (q.length > 0 && !selectedQrId) setSelectedQrId(q[0].id);
 
     const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('meg_customer_phone') : null;
@@ -191,7 +196,7 @@ export default function MujahidElectronicApp() {
     }, 1200);
   }, [runCloudSync]);
 
-  // Client Initialization + Supabase Public Sync (Prevents Data Loss on Refresh!)
+  // Client Initialization + Persistent Cart + Supabase Public Sync
   useEffect(() => {
     const todayTimer = window.setTimeout(() => setTodayStr(new Date().toISOString().slice(0, 10)), 0);
 
@@ -200,10 +205,14 @@ export default function MujahidElectronicApp() {
         await initDatabase();
         await refreshAllData();
 
+        // Restore Customer Wishlist & Cart so they never disappear on reload
         const savedWish = JSON.parse(localStorage.getItem('meg_wishlist') || '[]');
-        setWishlistIds(savedWish);
+        if (Array.isArray(savedWish)) setWishlistIds(savedWish);
 
-        // Pull latest live data from Supabase so refresh never loses data
+        const savedCart = JSON.parse(localStorage.getItem('meg_public_cart') || '[]');
+        if (Array.isArray(savedCart) && savedCart.length > 0) setPublicCart(savedCart);
+
+        // Pull latest live data from Supabase
         const savedPhone = localStorage.getItem('meg_customer_phone') || '';
         const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
         const pubData = await pubRes.json();
@@ -269,6 +278,13 @@ export default function MujahidElectronicApp() {
       window.clearTimeout(autoSyncTimer.current);
     };
   }, [refreshAllData, scheduleAutoSync]);
+
+  // Auto-save Public Cart to localStorage whenever it changes
+  useEffect(() => {
+    if (typeof window !== 'undefined' && isCatalogReady) {
+      localStorage.setItem('meg_public_cart', JSON.stringify(publicCart));
+    }
+  }, [publicCart, isCatalogReady]);
 
   useEffect(() => {
     isAdminRef.current = isAdmin;
@@ -420,7 +436,7 @@ export default function MujahidElectronicApp() {
     setShowPublicCartModal(true);
   };
 
-  // ================= CUSTOMER AUTH, PROFILE, WALLET TOPUP & REDEEM (SYNCED TO SUPABASE) =================
+  // ================= CUSTOMER AUTH, PROFILE, WALLET TOPUP & REDEEM =================
   const pushPublicAction = async (action, data) => {
     try {
       await fetch('/api/public-sync', {
@@ -460,7 +476,6 @@ export default function MujahidElectronicApp() {
 
   const handleCustomerLogin = async ({ phone, password }) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    // Check Supabase first so login works across devices
     try {
       const res = await fetch(`/api/public-sync?phone=${encodeURIComponent(cleanPhone)}`, { cache: 'no-store' });
       const data = await res.json();
@@ -641,6 +656,7 @@ export default function MujahidElectronicApp() {
     }
 
     setPublicCart([]);
+    localStorage.removeItem('meg_public_cart');
     setAppliedCoupon(null);
     setCouponInput('');
     setUseWalletInCart(false);
@@ -673,10 +689,12 @@ export default function MujahidElectronicApp() {
       await db.products.update(prod.id, { stock: nextStock, updatedAt: now });
       await db.stockMovements.add({
         productId: prod.id,
-        type: 'ADJUSTMENT',
+        productName: prod.name,
+        type: delta > 0 ? 'RESTOCK' : 'ADJUSTMENT',
         quantity: nextStock - (Number(prod.stock) || 0),
         previousStock: Number(prod.stock) || 0,
         newStock: nextStock,
+        referenceId: delta > 0 ? 'Quick Restock' : 'Stock Adjustment',
         createdAt: now,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
@@ -793,10 +811,22 @@ export default function MujahidElectronicApp() {
     }
     const dawatProd = products.find(p => p.name.toLowerCase().includes('dawat mic'));
     if (dawatProd) {
+      const newStock = (Number(dawatProd.stock) || 0) + kitsToBuild;
       await db.products.update(dawatProd.id, {
-        stock: (Number(dawatProd.stock) || 0) + kitsToBuild,
+        stock: newStock,
         arrivalDate: `Assembled on ${new Date().toLocaleString('en-IN')}`,
         updatedAt: new Date().toISOString()
+      });
+      await db.stockMovements.add({
+        productId: dawatProd.id,
+        productName: dawatProd.name,
+        type: 'RESTOCK',
+        quantity: kitsToBuild,
+        previousStock: Number(dawatProd.stock) || 0,
+        newStock,
+        referenceId: 'Kit Assembly',
+        createdAt: new Date().toISOString(),
+        syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
     }
     await refreshAllData();
@@ -832,6 +862,7 @@ export default function MujahidElectronicApp() {
     setIsAdmin(false);
     setShowSecretCost(false);
     setCart([]);
+    setPosStep('ITEMS');
   };
 
   // ================= POS CART & UDHAAR CALCULATIONS =================
@@ -871,11 +902,21 @@ export default function MujahidElectronicApp() {
     otherPaidInput
   });
 
+  // Smart Constraints for Admin Billing Step 2
+  const hasValidPosPhone = custPhone.replace(/\D/g, '').length >= 10;
+  const hasValidPosEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(custEmail.trim());
+
   const activeQr = qrs.find(q => Number(q.id) === Number(selectedQrId)) || qrs[0] || {
     name: 'Mujahid Electronic Goods',
     upiId: '9625035483@ybl',
     customQrImage: ''
   };
+
+  const posDynamicQrUrl = activeQr.customQrImage
+    ? activeQr.customQrImage
+    : `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+        `upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(activeQr.name)}&am=${paidAmount > 0 ? paidAmount : finalPayable}&cu=INR`
+      )}`;
 
   // ================= SAVE INVOICE + KHATA LEDGER =================
   const saveInvoiceToDb = async () => {
@@ -892,9 +933,9 @@ export default function MujahidElectronicApp() {
 
     const invoiceData = {
       invoiceNo,
-      customerName: custName || 'Walk-in Customer',
-      customerPhone: custPhone || '9625035483',
-      customerEmail: custEmail || 'pluakalu@gmail.com',
+      customerName: custName.trim() || 'Walk-in Customer',
+      customerPhone: custPhone.trim(),
+      customerEmail: custEmail.trim(),
       items: cart,
       fixedSubtotal,
       negotiatedSubtotal,
@@ -938,6 +979,7 @@ export default function MujahidElectronicApp() {
             await db.products.update(item.id, { stock: newStock, updatedAt });
             await db.stockMovements.add({
               productId: item.id,
+              productName: item.name,
               type: 'SALE',
               quantity: -item.qty,
               previousStock: availableStock,
@@ -949,26 +991,26 @@ export default function MujahidElectronicApp() {
           }
 
           if (udhaarAmount > 0) {
-            const cleanPhone = (custPhone || '9625035483').trim();
+            const cleanPhone = custPhone.trim() || `WALKIN-${Date.now().toString().slice(-4)}`;
             const existingKhata = await db.khata.where('customerPhone').equals(cleanPhone).first();
             if (existingKhata) {
               await db.khata.update(existingKhata.id, {
-                customerName: custName || existingKhata.customerName,
+                customerName: custName.trim() || existingKhata.customerName,
                 totalUdhaar: (existingKhata.totalUdhaar || 0) + udhaarAmount,
                 updatedAt
               });
             } else {
               await db.khata.add({
-                customerName: custName || 'Customer',
+                customerName: custName.trim() || 'Customer',
                 customerPhone: cleanPhone,
-                customerEmail: custEmail || 'pluakalu@gmail.com',
+                customerEmail: custEmail.trim(),
                 totalUdhaar: udhaarAmount,
                 updatedAt
               });
             }
             await db.khataTransactions.add({
               customerPhone: cleanPhone,
-              customerName: custName || 'Customer',
+              customerName: custName.trim() || 'Customer',
               type: 'CREDIT',
               amount: udhaarAmount,
               invoiceNo,
@@ -998,6 +1040,10 @@ export default function MujahidElectronicApp() {
 
   const resetCartAfterSale = () => {
     setCart([]);
+    setPosStep('ITEMS');
+    setCustName('');
+    setCustPhone('');
+    setCustEmail('');
     setExtraDiscount(0);
     setPaidAmountInput('');
     setCashPaidInput('');
@@ -1011,7 +1057,7 @@ export default function MujahidElectronicApp() {
     text += `Phone: ${SHOP_CONFIG.phones.join(', ')}\n`;
     text += `--------------------------------\n`;
     text += `Bill No: *${inv.invoiceNo}* | Date: ${inv.createdAt}\n`;
-    text += `Customer: ${inv.customerName} (${inv.customerPhone})\n`;
+    text += `Customer: ${inv.customerName}${inv.customerPhone ? ` (${inv.customerPhone})` : ''}\n`;
     text += `--------------------------------\n`;
     inv.items.forEach((item, idx) => {
       text += `${idx + 1}. *${item.name}* (${item.warranty || 'Standard'})\n   ${item.qty} x ₹${item.negotiatedPrice} = *₹${item.qty * item.negotiatedPrice}*\n`;
@@ -1026,15 +1072,17 @@ export default function MujahidElectronicApp() {
   };
 
   const handleSaveAndWhatsApp = async () => {
+    if (!hasValidPosPhone) return;
     const inv = await saveInvoiceToDb();
     if (!inv) return;
     const msg = buildBillText(inv);
-    const cleanPhone = (custPhone || '9625035483').replace(/\D/g, '').slice(-10);
+    const cleanPhone = custPhone.replace(/\D/g, '').slice(-10);
     window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
     resetCartAfterSale();
   };
 
   const handleSaveAndEmail = async () => {
+    if (!hasValidPosEmail) return;
     const inv = await saveInvoiceToDb();
     if (!inv) return;
     setSendingEmail(true);
@@ -1068,6 +1116,20 @@ export default function MujahidElectronicApp() {
     const inv = await saveInvoiceToDb();
     if (!inv) return;
     generateInvoicePDF(inv);
+    resetCartAfterSale();
+  };
+
+  const handleSaveAndPrint = async () => {
+    const inv = await saveInvoiceToDb();
+    if (!inv) return;
+    window.print();
+    resetCartAfterSale();
+  };
+
+  const handleSaveOnly = async () => {
+    const inv = await saveInvoiceToDb();
+    if (!inv) return;
+    alert(`✅ Bill ${inv.invoiceNo} saved successfully!`);
     resetCartAfterSale();
   };
 
@@ -1152,7 +1214,8 @@ export default function MujahidElectronicApp() {
       coupons: await db.coupons.toArray(),
       reviewRequests: await db.reviewRequests.toArray(),
       redeemRequests: await db.redeemRequests.toArray(),
-      walletTopups: await db.walletTopups.toArray()
+      walletTopups: await db.walletTopups.toArray(),
+      stockMovements: await db.stockMovements.toArray()
     };
     const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1179,6 +1242,7 @@ export default function MujahidElectronicApp() {
       if (data.customers) { await db.customers.clear(); await db.customers.bulkPut(data.customers); }
       if (data.coupons) { await db.coupons.clear(); await db.coupons.bulkPut(data.coupons); }
       if (data.walletTopups) { await db.walletTopups.clear(); await db.walletTopups.bulkPut(data.walletTopups); }
+      if (data.stockMovements) { await db.stockMovements.clear(); await db.stockMovements.bulkPut(data.stockMovements); }
       await refreshAllData();
       scheduleAutoSync();
       alert('✅ Full Shop Database Restored Successfully!');
@@ -1212,17 +1276,18 @@ export default function MujahidElectronicApp() {
     alert('✅ Default shop products restored!');
   };
 
-  // ================= ADD PRODUCT (WITH ARRIVAL DATE + MULTI-IMAGE + MRP) =================
+  // ================= ADD PRODUCT (WITH ARRIVAL DATE + STOCK LEDGER LOG) =================
   const handleAddProduct = async (e) => {
     e.preventDefault();
     if (!newProd.name || !newProd.displayPrice) return alert('Enter Item Name & Fixed Price!');
+    const nowIso = new Date().toISOString();
     const arrivalStamp = newProd.isLegacyStock
       ? 'Existing / Old Stock (Date Unknown)'
       : newProd.arrivalDate
       ? new Date(newProd.arrivalDate).toLocaleString('en-IN')
       : new Date().toLocaleString('en-IN');
 
-    await db.products.add({
+    const newId = await db.products.add({
       name: newProd.name,
       hi: newProd.hi || newProd.name,
       ur: newProd.ur || newProd.name,
@@ -1240,9 +1305,22 @@ export default function MujahidElectronicApp() {
       itemType: 'FINISHED_GOOD',
       image: newProd.image || 'https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=600&q=80',
       images: newProd.images?.length ? newProd.images : [],
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
       syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
     });
+
+    await db.stockMovements.add({
+      productId: newId,
+      productName: newProd.name,
+      type: 'RESTOCK',
+      quantity: Number(newProd.stock) || 0,
+      previousStock: 0,
+      newStock: Number(newProd.stock) || 0,
+      referenceId: 'New Product Added',
+      createdAt: nowIso,
+      syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
+    });
+
     setNewProd({
       name: '', hi: '', ur: '', category: 'Portable PA & Mics', keywords: '',
       displayPrice: '', mrp: '', minPrice: '', costPrice: '', stock: '',
@@ -1310,6 +1388,7 @@ export default function MujahidElectronicApp() {
     setCart(loadedCart);
     setCustName(order.customerName || 'Customer');
     setCustPhone(order.customerPhone || '');
+    setPosStep('ITEMS');
     setAdminTab('pos');
     if (order.id) {
       await db.orders.update(order.id, { status: 'CONFIRMED', updatedAt: new Date().toISOString() });
@@ -1457,7 +1536,7 @@ export default function MujahidElectronicApp() {
         {!isAdmin && (
           <>
             {publicSection === 'store' && (
-              <div className="space-y-5">
+              <div className="space-y-5 animate-fade-in">
                 {/* TOP SEARCH + PRICE FILTER + SORT BAR */}
                 <div className="bg-white dark:bg-slate-800/90 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
                   <div className="flex flex-wrap gap-2">
@@ -1638,7 +1717,7 @@ export default function MujahidElectronicApp() {
 
             {/* PUBLIC SUB-VIEW B: TRACK ONLINE ORDER, REPAIR OR BILL */}
             {publicSection === 'track' && (
-              <div className="store-panel max-w-3xl mx-auto bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-5">
+              <div className="store-panel max-w-3xl mx-auto bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-5 animate-fade-in">
                 <h2 className="text-xl font-black">Track Your Online Order, Repair Status or Bill</h2>
                 <input
                   type="text"
@@ -1649,7 +1728,6 @@ export default function MujahidElectronicApp() {
                 />
                 {publicTrackQuery.trim().length >= 3 && (
                   <div className="space-y-4">
-                    {/* Online Orders Tracking */}
                     <h3 className="text-xs font-black uppercase tracking-wider text-cyan-500">Online Orders</h3>
                     {orders
                       .filter(o => o.customerPhone?.includes(publicTrackQuery.trim()) || o.orderNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
@@ -1674,7 +1752,6 @@ export default function MujahidElectronicApp() {
                         );
                       })}
 
-                    {/* Repairs Tracking */}
                     <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Repair Tickets</h3>
                     {repairs
                       .filter(r => r.customerPhone?.includes(publicTrackQuery.trim()) || r.tokenNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
@@ -1688,7 +1765,6 @@ export default function MujahidElectronicApp() {
                         </div>
                       ))}
 
-                    {/* Past Bills */}
                     <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Purchase Bills</h3>
                     {invoices
                       .filter(inv => inv.customerPhone?.includes(publicTrackQuery.trim()) || inv.invoiceNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
@@ -1709,7 +1785,7 @@ export default function MujahidElectronicApp() {
 
             {/* PUBLIC SUB-VIEW C: ABOUT SHOP */}
             {publicSection === 'about' && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6 animate-fade-in">
                 <div className="store-panel md:col-span-7 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-4">
                   <h2 className="text-2xl font-black">{SHOP_CONFIG.name} ({SHOP_CONFIG.brand})</h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1765,7 +1841,7 @@ export default function MujahidElectronicApp() {
 
               <div className="admin-nav-items">
                 {[
-                  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                  { id: 'dashboard', label: 'Dashboard & Graphs', icon: LayoutDashboard },
                   { id: 'pos', label: 'Billing (POS)', icon: ShoppingCart },
                   { id: 'khata', label: `Udhaar Khata (${khataList.length})`, icon: BookOpen },
                   { id: 'orders', label: `Online Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
@@ -1836,9 +1912,9 @@ export default function MujahidElectronicApp() {
                 </div>
               )}
 
-              {/* TAB: DASHBOARD */}
+              {/* TAB: DASHBOARD + INTERACTIVE GRAPHS + STOCK MOVEMENT LEDGER */}
               {adminTab === 'dashboard' && (
-                <section className="space-y-5">
+                <section className="space-y-6 animate-fade-in">
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[
                       { label: 'Today Sales', value: `₹${todayTotalSales.toLocaleString('en-IN')}`, detail: `${todayInvoices.length} invoices`, tone: 'cyan' },
@@ -1857,12 +1933,20 @@ export default function MujahidElectronicApp() {
                       </div>
                     ))}
                   </div>
+
+                  <AnalyticsCharts
+                    invoices={invoices}
+                    orders={orders}
+                    products={products}
+                    stockMovements={stockMovements}
+                    showSecretCost={showSecretCost}
+                  />
                 </section>
               )}
 
-              {/* TAB: POS (ADMIN HAS PAY AT SHOP / CASH / UPI / SPLIT / UDHAAR) */}
+              {/* TAB: 2-STEP COUNTER BILLING (POS) WITH SMART CONSTRAINTS */}
               {adminTab === 'pos' && (
-                <div className="pos-workspace grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <div className="pos-workspace grid grid-cols-1 xl:grid-cols-12 gap-5 animate-fade-in">
                   <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[75vh] overflow-y-auto pr-1">
                     {filteredProducts.map((prod) => (
                       <div key={prod.id} className="admin-product-card bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between">
@@ -1882,60 +1966,176 @@ export default function MujahidElectronicApp() {
                     ))}
                   </div>
 
-                  {/* Active Bill Panel */}
-                  <div id="printable-receipt" className="xl:col-span-5 bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-lg space-y-3">
+                  {/* Right 5 Cols: 2-Step Cash Memo Panel */}
+                  <div id="printable-receipt" className="xl:col-span-5 bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-lg space-y-3 h-fit">
                     <div className="flex justify-between items-center border-b border-slate-700 pb-2">
-                      <h3 className="font-black text-sm">{SHOP_CONFIG.name}</h3>
+                      <div>
+                        <h3 className="font-black text-sm">{SHOP_CONFIG.name}</h3>
+                        <p className="text-[10px] text-cyan-400 font-bold uppercase">
+                          {posStep === 'ITEMS' ? 'Step 1 of 2: Items & Customer' : 'Step 2 of 2: Payment & Receipt'}
+                        </p>
+                      </div>
                       <button onClick={resetCartAfterSale} className="text-xs text-red-500 font-bold cursor-pointer">Clear</button>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="Name" className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs" />
-                      <input value={custPhone} onChange={(e) => setCustPhone(e.target.value)} placeholder="Phone" className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs" />
-                      <input value={custEmail} onChange={(e) => setCustEmail(e.target.value)} placeholder="Email" className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs" />
-                    </div>
-                    <div className="space-y-2 max-h-48 overflow-y-auto">
-                      {cart.map((item) => (
-                        <div key={item.id} className="p-2 rounded-xl bg-slate-50 dark:bg-slate-700/40 text-xs space-y-1">
-                          <div className="flex justify-between">
-                            <span className="font-bold">{item.name}</span>
-                            <button onClick={() => removeFromCart(item.id)} className="text-red-400 cursor-pointer">✕</button>
+
+                    {/* POS STEP 1: ITEMS & CUSTOMER DETAILS */}
+                    {posStep === 'ITEMS' && (
+                      <div className="space-y-3 animate-fade-in">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                          <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="Customer Name" className="px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs outline-none" />
+                          <input type="tel" value={custPhone} onChange={(e) => setCustPhone(e.target.value)} placeholder="Mobile (For WhatsApp)" className="px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs outline-none" />
+                          <input type="email" value={custEmail} onChange={(e) => setCustEmail(e.target.value)} placeholder="Email (Optional)" className="px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-xs outline-none" />
+                        </div>
+
+                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                          {cart.length === 0 ? (
+                            <p className="text-xs text-slate-400 text-center py-8 border border-dashed border-slate-600 rounded-xl">
+                              Tap products on the left to add them to the bill.
+                            </p>
+                          ) : cart.map((item) => (
+                            <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 text-xs space-y-1.5">
+                              <div className="flex justify-between">
+                                <span className="font-bold">{item.name}</span>
+                                <button onClick={() => removeFromCart(item.id)} className="text-red-400 cursor-pointer">✕</button>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1">
+                                  <span className="text-slate-400">Qty:</span>
+                                  <input type="number" min="1" value={item.qty} onChange={(e) => updateCartItem(item.id, 'qty', e.target.value)} className="w-12 px-1.5 py-1 rounded bg-white dark:bg-slate-800 font-bold" />
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <span className="text-slate-400">Rate ₹:</span>
+                                  <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className="w-20 px-1.5 py-1 rounded bg-white dark:bg-slate-800 border border-emerald-500 font-bold text-emerald-400" />
+                                </div>
+                                <span className="font-black">₹{item.qty * item.negotiatedPrice}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-700">
+                          <span className="text-amber-400 font-bold">Extra Discount (₹):</span>
+                          <input type="number" min="0" value={extraDiscount} onChange={(e) => setExtraDiscount(e.target.value)} className="w-24 px-2 py-1 text-right rounded bg-slate-700 font-bold" />
+                        </div>
+
+                        <div className="flex justify-between text-lg font-black text-emerald-400">
+                          <span>FINAL BILL:</span>
+                          <span>₹{finalPayable}</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={cart.length === 0}
+                          onClick={() => setPosStep('PAYMENT')}
+                          className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow cursor-pointer"
+                        >
+                          Proceed to Payment <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* POS STEP 2: PAYMENT METHODS + CONDITIONAL SHARE OPTIONS */}
+                    {posStep === 'PAYMENT' && (
+                      <div className="space-y-3.5 animate-fade-in">
+                        <button
+                          type="button"
+                          onClick={() => setPosStep('ITEMS')}
+                          className="text-xs font-bold text-cyan-400 flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" /> Back to Items & Customer Details
+                        </button>
+
+                        <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-900/70 flex justify-between items-center text-xs">
+                          <div>
+                            <p className="font-bold">{custName || 'Walk-in Customer'}</p>
+                            <p className="text-slate-400">{cart.length} item(s) · {custPhone || 'No Phone'} · {custEmail || 'No Email'}</p>
                           </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <input type="number" min="1" value={item.qty} onChange={(e) => updateCartItem(item.id, 'qty', e.target.value)} className="w-12 px-1.5 py-1 rounded bg-slate-800 font-bold" />
-                            <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className="w-20 px-1.5 py-1 rounded bg-slate-800 border border-emerald-500 font-bold text-emerald-400" />
-                            <span className="font-black">₹{item.qty * item.negotiatedPrice}</span>
+                          <span className="text-lg font-black text-emerald-400">₹{finalPayable}</span>
+                        </div>
+
+                        {/* Payment Method Selector */}
+                        <div className="grid grid-cols-3 gap-1.5 text-xs">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Method</label>
+                            <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold">
+                              <option value="UPI">UPI QR</option>
+                              <option value="CASH">Pay at Shop (Cash)</option>
+                              <option value="SPLIT">Split Cash + UPI</option>
+                              <option value="UDHAAR">Full Udhaar</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Paid Now (₹)</label>
+                            <input type="number" placeholder={String(finalPayable)} value={paidAmountInput} onChange={(e) => setPaidAmountInput(e.target.value)} className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold text-emerald-400" />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Udhaar Due</label>
+                            <div className={`px-2 py-2 rounded-lg font-black ${udhaarAmount > 0 ? 'bg-red-500/20 text-red-400' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
+                              ₹{udhaarAmount}
+                            </div>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                    <div className="flex justify-between text-lg font-black text-emerald-400 pt-2 border-t border-slate-700">
-                      <span>FINAL BILL:</span>
-                      <span>₹{finalPayable}</span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5 text-xs">
-                      <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="px-2 py-1.5 rounded bg-slate-700 font-bold">
-                        <option value="UPI">UPI QR</option>
-                        <option value="CASH">Pay at Shop (Cash)</option>
-                        <option value="SPLIT">Split Cash + UPI</option>
-                        <option value="UDHAAR">Udhaar</option>
-                      </select>
-                      <input type="number" placeholder={String(finalPayable)} value={paidAmountInput} onChange={(e) => setPaidAmountInput(e.target.value)} className="px-2 py-1.5 rounded bg-slate-700 font-bold text-emerald-400" />
-                      <div className="px-2 py-1.5 rounded bg-red-500/20 text-red-400 font-black">Due: ₹{udhaarAmount}</div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button onClick={handleSaveAndWhatsApp} className="bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">💬 WhatsApp Bill</button>
-                      <button onClick={handleSaveAndEmail} className="bg-blue-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">📧 Email</button>
-                      <button onClick={handleSaveAndPDF} className="bg-purple-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">📄 PDF</button>
-                      <button onClick={() => window.print()} className="bg-slate-700 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">🖨️ Print</button>
-                    </div>
+
+                        {/* Live UPI QR Preview when UPI or SPLIT is selected */}
+                        {(paymentMode === 'UPI' || paymentMode === 'SPLIT') && (
+                          <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-700 space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-[10px] font-bold uppercase text-slate-400">Select Shopkeeper QR:</span>
+                              <select value={selectedQrId} onChange={(e) => setSelectedQrId(Number(e.target.value))} className="bg-slate-800 rounded px-2 py-1 text-xs font-bold">
+                                {qrs.map(q => <option key={q.id} value={q.id}>{q.name}</option>)}
+                              </select>
+                            </div>
+                            <div className="flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded-lg">
+                              <div className="text-xs">
+                                <p className="font-bold">{activeQr.name}</p>
+                                <p className="text-emerald-500 text-[11px]">{activeQr.upiId}</p>
+                              </div>
+                              <img src={posDynamicQrUrl} alt="UPI QR" className="w-16 h-16 rounded bg-white p-1 border" />
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Smart Constraint-Based Action Buttons */}
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          {hasValidPosPhone && (
+                            <button onClick={handleSaveAndWhatsApp} className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                              💬 WhatsApp Bill
+                            </button>
+                          )}
+                          {hasValidPosEmail && (
+                            <button onClick={handleSaveAndEmail} disabled={sendingEmail} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                              📧 {sendingEmail ? 'Sending...' : 'Email Bill'}
+                            </button>
+                          )}
+                          <button onClick={handleSaveAndPDF} className="bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            📄 Save & PDF
+                          </button>
+                          <button onClick={handleSaveAndPrint} className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            🖨️ Save & Print
+                          </button>
+                          <button onClick={handleSaveOnly} className="col-span-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            💾 Complete & Save Bill Only
+                          </button>
+                        </div>
+
+                        {(!hasValidPosPhone || !hasValidPosEmail) && (
+                          <p className="text-[10px] text-slate-400 text-center">
+                            {!hasValidPosPhone && !hasValidPosEmail
+                              ? 'Tip: Enter customer mobile/email in Step 1 to enable WhatsApp or Email sharing.'
+                              : !hasValidPosPhone
+                              ? 'Tip: Enter 10-digit mobile in Step 1 to enable WhatsApp Bill.'
+                              : 'Tip: Enter email in Step 1 to enable Email Bill.'}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
               {/* TAB: COUPONS, WALLET ADD-MONEY, GOOGLE REVIEW & REDEEM APPROVALS */}
               {adminTab === 'coupons' && (
-                <div className="space-y-6">
-                  {/* Wallet Add-Money Approvals */}
+                <div className="space-y-6 animate-fade-in">
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                     <h3 className="font-black text-base flex items-center gap-2"><Wallet className="w-4 h-4 text-cyan-400" /> Customer Add-Money to Wallet Requests</h3>
                     {walletTopups.length === 0 ? (
@@ -1956,7 +2156,6 @@ export default function MujahidElectronicApp() {
                     ))}
                   </div>
 
-                  {/* Coupons Manager */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     <form onSubmit={handleAddCoupon} className="lg:col-span-5 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                       <h3 className="font-black text-base flex items-center gap-2"><Tag className="w-4 h-4 text-emerald-500" /> Create Coupon Code</h3>
@@ -1986,7 +2185,6 @@ export default function MujahidElectronicApp() {
                     </div>
                   </div>
 
-                  {/* Google Maps Review ₹50 Verification */}
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                     <h3 className="font-black text-base flex items-center gap-2"><Star className="w-4 h-4 text-amber-400" /> Google Maps Review Verification (₹50 Wallet Credit)</h3>
                     {reviewRequests.length === 0 ? (
@@ -2007,7 +2205,6 @@ export default function MujahidElectronicApp() {
                     ))}
                   </div>
 
-                  {/* Wallet UPI Redeem Requests */}
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                     <h3 className="font-black text-base flex items-center gap-2"><Wallet className="w-4 h-4 text-cyan-400" /> Customer Wallet Redeem Requests (UPI Payout)</h3>
                     {redeemRequests.length === 0 ? (
@@ -2032,7 +2229,7 @@ export default function MujahidElectronicApp() {
 
               {/* TAB: STOCK (WITH ARRIVAL DATE & TIME + MULTI-PHOTOS) */}
               {adminTab === 'stock' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-in">
                   <form onSubmit={handleAddProduct} className="lg:col-span-4 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5 h-fit">
                     <h3 className="font-bold text-base">➕ Add Product (Date + MRP + Photos)</h3>
                     <input type="text" placeholder="Product Name" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
@@ -2049,7 +2246,6 @@ export default function MujahidElectronicApp() {
                     </div>
                     <textarea rows={2} placeholder="Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
-                    {/* Arrival Date & Time OR Legacy Stock */}
                     <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
                       <input type="checkbox" checked={newProd.isLegacyStock} onChange={(e) => setNewProd({ ...newProd, isLegacyStock: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
                       <span>Existing / Old Stock (Date Unknown)</span>
@@ -2120,9 +2316,9 @@ export default function MujahidElectronicApp() {
                 </div>
               )}
 
-              {/* TAB: ONLINE ORDERS (WITH STATUS UPDATER FOR LIVE TRACKING) */}
+              {/* TAB: ONLINE ORDERS */}
               {adminTab === 'orders' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <h3 className="font-black text-lg">🛍️ Online Customer Orders</h3>
                   {orders.map((order) => (
                     <div key={order.id || order.orderNo} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between gap-3 text-xs">
@@ -2158,7 +2354,7 @@ export default function MujahidElectronicApp() {
 
               {/* TAB: KHATA */}
               {adminTab === 'khata' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <h3 className="font-black text-lg">📒 Udhaar Khata (Pending: ₹{totalMarketUdhaarPending})</h3>
                   {khataList.map((k) => (
                     <div key={k.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
@@ -2174,7 +2370,7 @@ export default function MujahidElectronicApp() {
 
               {/* TAB: HISAAB, WARRANTY, RAW, QRS, REPAIRS, BACKUP */}
               {adminTab === 'hisaab' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
                   <h3 className="font-black text-base">Daily Galla: Cash ₹{netCashInGalla} | UPI ₹{todayUpiCollected} | Kharcha ₹{todayTotalExpenses}</h3>
                   <form onSubmit={handleAddExpense} className="flex gap-2">
                     <input placeholder="Expense Detail" value={newExpense.title} onChange={(e) => setNewExpense({ ...newExpense, title: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
@@ -2185,7 +2381,7 @@ export default function MujahidElectronicApp() {
               )}
 
               {adminTab === 'warranty' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <input value={warrantySearchPhone} onChange={(e) => setWarrantySearchPhone(e.target.value)} placeholder="Search phone or bill no..." className="w-full px-3 py-2 rounded-xl bg-slate-700 text-xs" />
                   {invoices.filter(i => !warrantySearchPhone || i.customerPhone?.includes(warrantySearchPhone) || i.invoiceNo?.includes(warrantySearchPhone)).map(inv => (
                     <div key={inv.id} className="p-3 rounded-xl bg-slate-700/40 flex justify-between items-center text-xs">
@@ -2197,7 +2393,7 @@ export default function MujahidElectronicApp() {
               )}
 
               {adminTab === 'raw' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <div className="flex justify-between items-center">
                     <h3 className="font-bold text-base">Raw Materials & Dawat Kit Assembler</h3>
                     <button onClick={handleAssembleDawatKit} className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">⚡ Assemble Kit</button>
@@ -2212,7 +2408,7 @@ export default function MujahidElectronicApp() {
               )}
 
               {adminTab === 'qrs' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <form onSubmit={handleAddQr} className="flex gap-2">
                     <input placeholder="Shopkeeper Name" value={newQr.name} onChange={(e) => setNewQr({ ...newQr, name: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
                     <input placeholder="UPI ID" value={newQr.upiId} onChange={(e) => setNewQr({ ...newQr, upiId: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
@@ -2228,7 +2424,7 @@ export default function MujahidElectronicApp() {
               )}
 
               {adminTab === 'repairs' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
                   <form onSubmit={handleAddRepair} className="grid grid-cols-4 gap-2">
                     <input placeholder="Name" value={newRepair.customerName} onChange={(e) => setNewRepair({ ...newRepair, customerName: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-700 text-xs" />
                     <input placeholder="Phone" value={newRepair.customerPhone} onChange={(e) => setNewRepair({ ...newRepair, customerPhone: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-700 text-xs" />
@@ -2245,7 +2441,7 @@ export default function MujahidElectronicApp() {
               )}
 
               {adminTab === 'backup' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fade-in">
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border-2 border-red-500/40 space-y-2.5">
                     <h3 className="font-black text-red-500 text-sm">Reset Testing DB</h3>
                     <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Test Bills Only</button>
@@ -2269,7 +2465,7 @@ export default function MujahidElectronicApp() {
         )}
       </main>
 
-      {/* ==================== PRODUCT DETAIL MODAL (+ / - STEPPER + WISHLIST) ==================== */}
+      {/* ==================== PRODUCT DETAIL MODAL ==================== */}
       <ProductDetailModal
         product={selectedProduct}
         allProducts={products}
@@ -2304,7 +2500,7 @@ export default function MujahidElectronicApp() {
         />
       )}
 
-      {/* ==================== PUBLIC CART & UPI-ONLY PAYMENT MODAL (NO COD / NO PAY AT SHOP) ==================== */}
+      {/* ==================== PUBLIC CART & UPI-ONLY PAYMENT MODAL ==================== */}
       {showPublicCartModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3.5 my-auto">
@@ -2332,7 +2528,6 @@ export default function MujahidElectronicApp() {
               ))}
             </div>
 
-            {/* Coupon Code Box */}
             <div className="flex gap-2">
               <input
                 type="text"
@@ -2347,7 +2542,6 @@ export default function MujahidElectronicApp() {
               <p className="text-xs text-emerald-400 font-bold">✓ Coupon {appliedCoupon.code} applied (-₹{couponDiscount})</p>
             )}
 
-            {/* Wallet Option */}
             <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/50 flex items-center justify-between text-xs">
               {currentCustomer ? (
                 <label className="flex items-center gap-2 cursor-pointer font-bold">
@@ -2368,14 +2562,12 @@ export default function MujahidElectronicApp() {
               {walletDiscount > 0 && <span className="text-emerald-400 font-black">-₹{walletDiscount}</span>}
             </div>
 
-            {/* Customer Details */}
             <div className="grid grid-cols-2 gap-2">
               <input type="text" placeholder="Your Name" value={publicCustomerName} onChange={(e) => setPublicCustomerName(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
               <input type="tel" placeholder="Mobile Number" value={publicCustomerPhone} onChange={(e) => setPublicCustomerPhone(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
             </div>
             <input type="text" placeholder="Delivery Address" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
-            {/* UPI Online Payment Only (No COD, No Pay at Shop) */}
             {publicCartFinalTotal > 0 ? (
               <div className="bg-slate-100 dark:bg-slate-900/70 p-3 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700 text-xs">
                 <img
