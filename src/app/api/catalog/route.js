@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { connection, NextResponse } from 'next/server';
 import { PUBLIC_INITIAL_PRODUCTS } from '@/lib/publicProducts';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 
@@ -12,7 +12,7 @@ function publicImage(value) {
 
 function toPublicProduct(row) {
   const payload = row?.payload;
-  if (!payload || typeof payload !== 'object' || payload.isActive === false) return null;
+  if (!payload || typeof payload !== 'object' || payload.isActive === false || payload.isDeleted === true) return null;
   const id = Number(row.id ?? payload.id);
   const displayPrice = Number(payload.displayPrice);
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(displayPrice) || displayPrice < 0) return null;
@@ -26,6 +26,7 @@ function toPublicProduct(row) {
     category: typeof payload.category === 'string' ? payload.category.slice(0, 80) : 'Other',
     keywords: typeof payload.keywords === 'string' ? payload.keywords.slice(0, 300) : '',
     displayPrice,
+    mrp: Number(payload.mrp) > displayPrice ? Number(payload.mrp) : undefined,
     warranty: typeof payload.warranty === 'string' ? payload.warranty.slice(0, 120) : 'Ask the shop',
     available: Number(payload.stock) > 0,
     image: publicImage(payload.image)
@@ -33,6 +34,7 @@ function toPublicProduct(row) {
 }
 
 export async function GET() {
+  await connection();
   const headers = { 'Cache-Control': 'no-store' };
   if (!isSharedDatabaseConfigured()) {
     return NextResponse.json({ products: PUBLIC_INITIAL_PRODUCTS, source: 'starter-catalog' }, { headers });

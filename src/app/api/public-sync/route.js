@@ -4,6 +4,61 @@ import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supab
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
+function normalizePhone(value) {
+  return String(value || '').replace(/\D/g, '').slice(-10);
+}
+
+function sanitizeCustomer(cust) {
+  if (!cust || typeof cust !== 'object') return null;
+  const { password: _password, ...safe } = cust;
+  return safe;
+}
+
+async function fetchCustomerRecords(supabase, lookupPhone, lookupRef) {
+  const [custRes, ordRes, repRes, invRes, topupRes, revRes, redRes] = await Promise.all([
+    lookupPhone.length === 10
+      ? supabase.from('meg_customers').select('payload').eq('phone', lookupPhone).maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase.from('meg_orders').select('payload'),
+    supabase.from('meg_repairs').select('payload'),
+    supabase.from('meg_invoices').select('payload'),
+    lookupPhone.length === 10 ? supabase.from('meg_wallet_topups').select('payload') : Promise.resolve({ data: [] }),
+    lookupPhone.length === 10 ? supabase.from('meg_review_requests').select('payload') : Promise.resolve({ data: [] }),
+    lookupPhone.length === 10 ? supabase.from('meg_redeem_requests').select('payload') : Promise.resolve({ data: [] })
+  ]);
+
+  const matchesPhone = (val) => lookupPhone.length === 10 && normalizePhone(val) === lookupPhone;
+  const matchesRef = (val) => lookupRef && String(val || '').trim().toLowerCase() === lookupRef;
+
+  const customer = sanitizeCustomer(custRes.data?.payload);
+
+  const orders = (ordRes.data || [])
+    .map((r) => r.payload)
+    .filter((o) => o && !o.isDeleted && (matchesPhone(o.customerPhone) || matchesRef(o.orderNo)));
+
+  const repairs = (repRes.data || [])
+    .map((r) => r.payload)
+    .filter((r) => r && !r.isDeleted && (matchesPhone(r.customerPhone) || matchesRef(r.tokenNo)));
+
+  const invoices = (invRes.data || [])
+    .map((r) => r.payload)
+    .filter((i) => i && !i.isDeleted && (matchesPhone(i.customerPhone) || matchesRef(i.invoiceNo)));
+
+  const walletTopups = (topupRes.data || [])
+    .map((r) => r.payload)
+    .filter((t) => t && !t.isDeleted && matchesPhone(t.customerPhone));
+
+  const reviewRequests = (revRes.data || [])
+    .map((r) => r.payload)
+    .filter((rv) => rv && !rv.isDeleted && matchesPhone(rv.customerPhone));
+
+  const redeemRequests = (redRes.data || [])
+    .map((r) => r.payload)
+    .filter((rd) => rd && !rd.isDeleted && matchesPhone(rd.customerPhone));
+
+  return { customer, orders, repairs, invoices, walletTopups, reviewRequests, redeemRequests };
+}
+
 export async function GET(request) {
   if (!isSharedDatabaseConfigured()) {
     return NextResponse.json({ success: false, offline: true, error: 'Database not configured' }, { status: 200, headers: NO_STORE });
@@ -11,8 +66,12 @@ export async function GET(request) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const phone = (searchParams.get('phone') || '').replace(/\D/g, '').slice(-10);
-    const query = (searchParams.get('query') || '').trim().toLowerCase();
+    const phone = normalizePhone(searchParams.get('phone'));
+    const rawQuery = (searchParams.get('query') || '').trim();
+    const queryPhone = normalizePhone(rawQuery);
+    const queryRef = /^(ord|rep|meg)-/i.test(rawQuery) && rawQuery.length >= 6 ? rawQuery.toLowerCase() : '';
+    const lookupPhone = queryPhone.length === 10 ? queryPhone : phone.length === 10 ? phone : '';
+
     const supabase = getAdminSupabase();
 
     const [prodRes, couponRes, qrRes] = await Promise.all([
@@ -21,64 +80,51 @@ export async function GET(request) {
       supabase.from('meg_qrs').select('payload')
     ]);
 
-    if (prodRes.error) throw new Error(prodRes.error.message);
+    const warnings = [];
+    if (prodRes.error) warnings.push(`meg_products: ${prodRes.error.message}`);
+    if (couponRes.error) warnings.push(`meg_coupons: ${couponRes.error.message}`);
+    if (qrRes.error) warnings.push(`meg_qrs: ${qrRes.error.message}`);
 
     // Strip private costPrice/minPrice and pass soft-delete flags cleanly
     const products = (prodRes.data || []).map((r) => {
-      const { costPrice, minPrice, ...publicProd } = r.payload || {};
+      const { costPrice: _cost, minPrice: _min, ...publicProd } = r.payload || {};
       return publicProd;
     });
-    const coupons = (couponRes.data || []).map((r) => r.payload).filter((c) => c && c.active !== false);
-    const qrs = (qrRes.data || []).map((r) => r.payload).filter((q) => q && !q.isDeleted);
+    const coupons = (couponRes.data || [])
+      .map((r) => r.payload)
+      .filter((c) => c && c.code);
+    const qrs = (qrRes.data || [])
+      .map((r) => r.payload)
+      .filter((q) => q && !q.isDeleted);
 
-    let customer = null;
-    let orders = [];
-    let repairs = [];
-    let invoices = [];
-    let walletTopups = [];
+    let customerData = {
+      customer: null,
+      orders: [],
+      repairs: [],
+      invoices: [],
+      walletTopups: [],
+      reviewRequests: [],
+      redeemRequests: []
+    };
 
-    const lookupTerm = query || phone;
-    if (lookupTerm.length >= 3) {
-      const [custRes, ordRes, repRes, invRes, topupRes] = await Promise.all([
-        phone.length >= 10
-          ? supabase.from('meg_customers').select('payload').eq('phone', phone).maybeSingle()
-          : Promise.resolve({ data: null }),
-        supabase.from('meg_orders').select('payload'),
-        supabase.from('meg_repairs').select('payload'),
-        supabase.from('meg_invoices').select('payload'),
-        supabase.from('meg_wallet_topups').select('payload')
-      ]);
-
-      customer = custRes.data?.payload || null;
-
-      orders = (ordRes.data || [])
-        .map((r) => r.payload)
-        .filter((o) => o && !o.isDeleted && (
-          o.customerPhone?.includes(lookupTerm) ||
-          o.orderNo?.toLowerCase().includes(lookupTerm)
-        ));
-
-      repairs = (repRes.data || [])
-        .map((r) => r.payload)
-        .filter((r) => r && !r.isDeleted && (
-          r.customerPhone?.includes(lookupTerm) ||
-          r.tokenNo?.toLowerCase().includes(lookupTerm)
-        ));
-
-      invoices = (invRes.data || [])
-        .map((r) => r.payload)
-        .filter((i) => i && !i.isDeleted && (
-          i.customerPhone?.includes(lookupTerm) ||
-          i.invoiceNo?.toLowerCase().includes(lookupTerm)
-        ));
-
-      walletTopups = (topupRes.data || [])
-        .map((r) => r.payload)
-        .filter((t) => t && !t.isDeleted && t.customerPhone?.includes(lookupTerm));
+    if (lookupPhone.length === 10 || queryRef) {
+      customerData = await fetchCustomerRecords(supabase, lookupPhone, queryRef);
     }
 
     return NextResponse.json(
-      { success: true, products, coupons, qrs, customer, orders, repairs, invoices, walletTopups },
+      {
+        success: !prodRes.error,
+        offline: Boolean(prodRes.error),
+        error: prodRes.error ? prodRes.error.message : undefined,
+        warnings: warnings.length > 0 ? warnings : undefined,
+        productsSynced: !prodRes.error,
+        couponsSynced: !couponRes.error,
+        qrsSynced: !qrRes.error,
+        products,
+        coupons,
+        qrs,
+        ...customerData
+      },
       { headers: NO_STORE }
     );
   } catch (err) {
@@ -88,39 +134,193 @@ export async function GET(request) {
 
 export async function POST(request) {
   if (!isSharedDatabaseConfigured()) {
-    return NextResponse.json({ success: false, offline: true, error: 'Database not configured' }, { status: 200, headers: NO_STORE });
+    return NextResponse.json({ success: false, offline: true, error: 'Database not configured' }, { status: 503, headers: NO_STORE });
   }
 
   try {
     const body = await request.json();
-    const { action, data } = body;
+    const { action, data } = body || {};
     const supabase = getAdminSupabase();
     const now = new Date().toISOString();
 
-    let upsertError = null;
-
-    if (action === 'customer_upsert' && data?.phone) {
-      const { error } = await supabase.from('meg_customers').upsert({ phone: data.phone, payload: { ...data, updatedAt: now }, updated_at: now });
-      upsertError = error;
-    } else if (action === 'order_create' && data?.orderNo) {
-      const { error } = await supabase.from('meg_orders').upsert({ order_no: data.orderNo, payload: { ...data, updatedAt: now }, updated_at: now });
-      upsertError = error;
-    } else if (action === 'wallet_topup_create' && data?.id) {
-      const { error } = await supabase.from('meg_wallet_topups').upsert({ id: data.id, payload: { ...data, updatedAt: now }, updated_at: now });
-      upsertError = error;
-    } else if (action === 'review_request_create' && data?.id) {
-      const { error } = await supabase.from('meg_review_requests').upsert({ id: data.id, payload: { ...data, updatedAt: now }, updated_at: now });
-      upsertError = error;
-    } else if (action === 'redeem_request_create' && data?.id) {
-      const { error } = await supabase.from('meg_redeem_requests').upsert({ id: data.id, payload: { ...data, updatedAt: now }, updated_at: now });
-      upsertError = error;
+    if (action === 'customer_signup') {
+      const cleanPhone = normalizePhone(data?.phone);
+      const name = typeof data?.name === 'string' ? data.name.trim() : '';
+      const password = typeof data?.password === 'string' ? data.password : '';
+      if (cleanPhone.length !== 10 || !name || !password) {
+        return NextResponse.json({ success: false, error: 'Valid name, 10-digit mobile number, and password are required.' }, { status: 400, headers: NO_STORE });
+      }
+      const { data: existing, error: readErr } = await supabase
+        .from('meg_customers')
+        .select('phone')
+        .eq('phone', cleanPhone)
+        .maybeSingle();
+      if (readErr) {
+        return NextResponse.json({ success: false, error: readErr.message }, { status: 503, headers: NO_STORE });
+      }
+      if (existing) {
+        return NextResponse.json({ success: false, error: 'Account already exists for this mobile number. Please login!' }, { status: 409, headers: NO_STORE });
+      }
+      const customerRecord = {
+        id: Number(data?.id) || Date.now() * 1000 + Math.floor(Math.random() * 1000),
+        name: name.slice(0, 100),
+        phone: cleanPhone,
+        email: typeof data?.email === 'string' ? data.email.trim().slice(0, 140) : '',
+        address: typeof data?.address === 'string' ? data.address.trim().slice(0, 300) : '',
+        password,
+        walletBalance: 0,
+        createdAt: now,
+        updatedAt: now
+      };
+      const { error } = await supabase.from('meg_customers').insert({
+        phone: cleanPhone,
+        payload: customerRecord,
+        updated_at: now
+      });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, customer: sanitizeCustomer(customerRecord) }, { headers: NO_STORE });
     }
 
-    if (upsertError) {
-      return NextResponse.json({ success: false, error: upsertError.message }, { status: 500, headers: NO_STORE });
+    if (action === 'customer_login') {
+      const cleanPhone = normalizePhone(data?.phone);
+      const password = typeof data?.password === 'string' ? data.password : '';
+      if (cleanPhone.length !== 10 || !password) {
+        return NextResponse.json({ success: false, error: 'Enter a valid 10-digit mobile number and password.' }, { status: 400, headers: NO_STORE });
+      }
+      const { data: row, error: readErr } = await supabase
+        .from('meg_customers')
+        .select('payload')
+        .eq('phone', cleanPhone)
+        .maybeSingle();
+      if (readErr) {
+        return NextResponse.json({ success: false, error: readErr.message }, { status: 503, headers: NO_STORE });
+      }
+      if (!row?.payload || row.payload.password !== password) {
+        return NextResponse.json({ success: false, error: 'Invalid mobile number or password.' }, { status: 401, headers: NO_STORE });
+      }
+      const customerData = await fetchCustomerRecords(supabase, cleanPhone, '');
+      return NextResponse.json({ success: true, ...customerData }, { headers: NO_STORE });
     }
 
-    return NextResponse.json({ success: true }, { headers: NO_STORE });
+    if (action === 'customer_upsert') {
+      const cleanPhone = normalizePhone(data?.phone);
+      if (cleanPhone.length !== 10) {
+        return NextResponse.json({ success: false, error: 'Valid 10-digit mobile number is required.' }, { status: 400, headers: NO_STORE });
+      }
+      const { data: existingRow, error: readErr } = await supabase
+        .from('meg_customers')
+        .select('payload')
+        .eq('phone', cleanPhone)
+        .maybeSingle();
+      if (readErr) {
+        return NextResponse.json({ success: false, error: readErr.message }, { status: 503, headers: NO_STORE });
+      }
+      const existing = existingRow?.payload || {};
+      const merged = {
+        ...existing,
+        id: existing.id || Number(data?.id) || Date.now() * 1000 + Math.floor(Math.random() * 1000),
+        phone: cleanPhone,
+        name: typeof data?.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 100) : existing.name || 'Customer',
+        email: typeof data?.email === 'string' ? data.email.trim().slice(0, 140) : existing.email || '',
+        address: typeof data?.address === 'string' ? data.address.trim().slice(0, 300) : existing.address || '',
+        // Never allow public upsert to overwrite existing password or inflate walletBalance
+        password: existing.password || data?.password || '',
+        walletBalance: typeof existing.walletBalance === 'number' ? existing.walletBalance : 0,
+        createdAt: existing.createdAt || data?.createdAt || now,
+        updatedAt: now
+      };
+      const { error } = await supabase.from('meg_customers').upsert({ phone: cleanPhone, payload: merged, updated_at: now });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, customer: sanitizeCustomer(merged) }, { headers: NO_STORE });
+    }
+
+    if (action === 'order_create') {
+      const cleanPhone = normalizePhone(data?.customerPhone);
+      const orderNo = typeof data?.orderNo === 'string' ? data.orderNo.trim() : '';
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!orderNo || cleanPhone.length !== 10 || items.length === 0) {
+        return NextResponse.json({ success: false, error: 'Invalid order details or mobile number.' }, { status: 400, headers: NO_STORE });
+      }
+
+      let walletUsed = Math.max(0, Number(data?.walletUsed) || 0);
+      let updatedCustomer = null;
+      if (walletUsed > 0) {
+        const { data: custRow, error: custErr } = await supabase
+          .from('meg_customers')
+          .select('payload')
+          .eq('phone', cleanPhone)
+          .maybeSingle();
+        if (custErr) return NextResponse.json({ success: false, error: custErr.message }, { status: 503, headers: NO_STORE });
+        const cust = custRow?.payload;
+        if (!cust || (Number(cust.walletBalance) || 0) < walletUsed) {
+          return NextResponse.json({ success: false, error: 'Insufficient wallet balance.' }, { status: 409, headers: NO_STORE });
+        }
+        const nextCust = {
+          ...cust,
+          walletBalance: Math.max(0, (Number(cust.walletBalance) || 0) - walletUsed),
+          updatedAt: now
+        };
+        const { error: custUpdateErr } = await supabase.from('meg_customers').upsert({
+          phone: cleanPhone,
+          payload: nextCust,
+          updated_at: now
+        });
+        if (custUpdateErr) return NextResponse.json({ success: false, error: custUpdateErr.message }, { status: 500, headers: NO_STORE });
+        updatedCustomer = sanitizeCustomer(nextCust);
+      }
+
+      const orderPayload = {
+        ...data,
+        orderNo,
+        customerPhone: cleanPhone,
+        walletUsed,
+        syncStatus: 'SYNCED',
+        updatedAt: now
+      };
+      const { error } = await supabase.from('meg_orders').upsert({ order_no: orderNo, payload: orderPayload, updated_at: now });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, order: orderPayload, customer: updatedCustomer }, { headers: NO_STORE });
+    }
+
+    if (action === 'wallet_topup_create') {
+      const cleanPhone = normalizePhone(data?.customerPhone);
+      const amount = Number(data?.amount) || 0;
+      const utr = typeof data?.utr === 'string' ? data.utr.trim() : '';
+      if (!data?.id || cleanPhone.length !== 10 || amount < 10 || !utr) {
+        return NextResponse.json({ success: false, error: 'Enter valid amount (min ₹10) and UTR.' }, { status: 400, headers: NO_STORE });
+      }
+      const payload = { ...data, customerPhone: cleanPhone, amount, utr, status: 'PENDING', updatedAt: now };
+      const { error } = await supabase.from('meg_wallet_topups').upsert({ id: data.id, payload, updated_at: now });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });
+    }
+
+    if (action === 'review_request_create') {
+      const cleanPhone = normalizePhone(data?.customerPhone);
+      const reviewerName = typeof data?.reviewerName === 'string' ? data.reviewerName.trim() : '';
+      if (!data?.id || cleanPhone.length !== 10 || !reviewerName) {
+        return NextResponse.json({ success: false, error: 'Enter your Google Maps reviewer name.' }, { status: 400, headers: NO_STORE });
+      }
+      const payload = { ...data, customerPhone: cleanPhone, reviewerName, status: 'PENDING', updatedAt: now };
+      const { error } = await supabase.from('meg_review_requests').upsert({ id: data.id, payload, updated_at: now });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });
+    }
+
+    if (action === 'redeem_request_create') {
+      const cleanPhone = normalizePhone(data?.customerPhone);
+      const upiId = typeof data?.upiId === 'string' ? data.upiId.trim() : '';
+      const amount = Number(data?.amount) || 0;
+      if (!data?.id || cleanPhone.length !== 10 || !upiId || amount < 50) {
+        return NextResponse.json({ success: false, error: 'Valid UPI ID and minimum ₹50 balance required.' }, { status: 400, headers: NO_STORE });
+      }
+      const payload = { ...data, customerPhone: cleanPhone, upiId, amount, status: 'PENDING', updatedAt: now };
+      const { error } = await supabase.from('meg_redeem_requests').upsert({ id: data.id, payload, updated_at: now });
+      if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });
+    }
+
+    return NextResponse.json({ success: false, error: 'Unsupported public-sync action.' }, { status: 400, headers: NO_STORE });
   } catch (err) {
     return NextResponse.json({ success: false, offline: true, error: err.message }, { status: 500, headers: NO_STORE });
   }

@@ -1,5 +1,5 @@
 // src/lib/cloudSync.js
-import { db, SEED_TIMESTAMP, safeMergeByUniqueKey } from './db';
+import { db, SEED_TIMESTAMP, replaceTableByUniqueKey } from './db';
 import { compressBase64IfLarge } from './imageUtils';
 
 function rowTimestamp(row) {
@@ -52,7 +52,8 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
         const cleanGallery = Array.isArray(p.images)
           ? await Promise.all(p.images.slice(0, 4).map((img) => compressBase64IfLarge(img, 70000)))
           : [];
-        if (cleanMain !== p.image) {
+        const galleryChanged = JSON.stringify(cleanGallery) !== JSON.stringify(p.images || []);
+        if (cleanMain !== p.image || galleryChanged) {
           await db.products.update(p.id, { image: cleanMain, images: cleanGallery });
         }
         return { ...p, image: cleanMain, images: cleanGallery };
@@ -105,37 +106,60 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
     }
     if (!response.ok) throw new Error(result.error || 'Cloud sync failed');
 
-    // Merge unique-key tables cleanly
-    await safeMergeByUniqueKey(db.orders, result.orders, 'orderNo');
-    await safeMergeByUniqueKey(db.invoices, result.invoices, 'invoiceNo');
-    await safeMergeByUniqueKey(db.khata, result.khata, 'customerPhone');
-    await safeMergeByUniqueKey(db.repairs, result.repairs, 'tokenNo');
-    await safeMergeByUniqueKey(db.customers, result.customers, 'phone');
-    await safeMergeByUniqueKey(db.coupons, result.coupons, 'code');
+    // Replace all 17 local tables atomically with the authoritative cloud snapshot
+    await db.transaction(
+      'rw',
+      [
+        db.products,
+        db.invoices,
+        db.khata,
+        db.repairs,
+        db.expenses,
+        db.rawMaterials,
+        db.orders,
+        db.repairPayments,
+        db.qrs,
+        db.stockMovements,
+        db.khataTransactions,
+        db.auditLogs,
+        db.customers,
+        db.coupons,
+        db.reviewRequests,
+        db.redeemRequests,
+        db.walletTopups
+      ],
+      async () => {
+        await replaceTableByUniqueKey(db.orders, result.orders, 'orderNo');
+        await replaceTableByUniqueKey(db.invoices, result.invoices, 'invoiceNo');
+        await replaceTableByUniqueKey(db.khata, result.khata, 'customerPhone');
+        await replaceTableByUniqueKey(db.repairs, result.repairs, 'tokenNo');
+        await replaceTableByUniqueKey(db.customers, result.customers, 'phone');
+        await replaceTableByUniqueKey(db.coupons, result.coupons, 'code');
 
-    // Replace ID-keyed tables with authoritative cloud snapshot so all devices stay 100% identical
-    const idTables = [
-      ['products', db.products],
-      ['expenses', db.expenses],
-      ['rawMaterials', db.rawMaterials],
-      ['repairPayments', db.repairPayments],
-      ['qrs', db.qrs],
-      ['stockMovements', db.stockMovements],
-      ['khataTransactions', db.khataTransactions],
-      ['auditLogs', db.auditLogs],
-      ['reviewRequests', db.reviewRequests],
-      ['redeemRequests', db.redeemRequests],
-      ['walletTopups', db.walletTopups]
-    ];
+        const idTables = [
+          ['products', db.products],
+          ['expenses', db.expenses],
+          ['rawMaterials', db.rawMaterials],
+          ['repairPayments', db.repairPayments],
+          ['qrs', db.qrs],
+          ['stockMovements', db.stockMovements],
+          ['khataTransactions', db.khataTransactions],
+          ['auditLogs', db.auditLogs],
+          ['reviewRequests', db.reviewRequests],
+          ['redeemRequests', db.redeemRequests],
+          ['walletTopups', db.walletTopups]
+        ];
 
-    for (const [key, localTable] of idTables) {
-      if (Array.isArray(result[key])) {
-        await localTable.clear();
-        if (result[key].length > 0) {
-          await localTable.bulkPut(result[key]);
+        for (const [key, localTable] of idTables) {
+          if (Array.isArray(result[key])) {
+            await localTable.clear();
+            if (result[key].length > 0) {
+              await localTable.bulkPut(result[key]);
+            }
+          }
         }
       }
-    }
+    );
 
     return {
       success: true,

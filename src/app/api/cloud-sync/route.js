@@ -47,7 +47,9 @@ function validateSyncBody(body) {
     if (!Array.isArray(rows) || rows.length > MAX_ROWS_PER_TABLE) return `Invalid or oversized ${localKey} collection.`;
     for (const row of rows) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) return `Invalid ${localKey} record.`;
-      if (row[remoteKey] === undefined || row[remoteKey] === null) return `Missing key for a ${localKey} record.`;
+      if (row[remoteKey] === undefined || row[remoteKey] === null || row[remoteKey] === '') {
+        return `Missing key for a ${localKey} record.`;
+      }
       if (!row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) return `Invalid payload for ${localKey}.`;
       if (typeof row.payload.image === 'string' && row.payload.image.length > 350_000) {
         return `Product image too large in ${localKey}.`;
@@ -72,7 +74,7 @@ export async function POST(request) {
   }
 
   if (!isSharedDatabaseConfigured()) {
-    return failure('Supabase env vars (NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not set on Vercel.', 503);
+    return failure('Supabase database environment variables are not configured on the server.', 503);
   }
 
   let body;
@@ -98,11 +100,10 @@ export async function POST(request) {
         .from(table)
         .select(`${remoteKey}, payload, updated_at`);
       if (readError) {
-        throw new Error(`Table "${table}" read failed: ${readError.message}`);
+        throw new Error(`Table "${table}" read failed (run supabase/schema.sql in Supabase SQL Editor if missing): ${readError.message}`);
       }
 
       if (replaceCloud) {
-        // Explicit admin wipe/restore: clear remote rows then insert local rows
         const existingKeys = (remoteRows || []).map((r) => r[remoteKey]);
         if (existingKeys.length > 0) {
           const { error: delError } = await supabase.from(table).delete().in(remoteKey, existingKeys);
@@ -116,19 +117,29 @@ export async function POST(request) {
         const remoteByKey = new Map((remoteRows || []).map((row) => [String(row[remoteKey]), row]));
         const hasRemoteRecords = (remoteRows || []).length > 0;
 
-        const rowsToUpsert = rows.filter((row) => {
-          const incomingMs = parseTimeMs(row);
-          const remote = remoteByKey.get(String(row[remoteKey]));
+        const rowsToUpsert = rows
+          .filter((row) => {
+            const incomingMs = parseTimeMs(row);
+            const remote = remoteByKey.get(String(row[remoteKey]));
 
-          // If cloud already has real data, never upload untouched 1970 local seed defaults
-          if (!remote) {
-            if (hasRemoteRecords && incomingMs <= SEED_EPOCH_MS) return false;
-            return true;
-          }
+            // If cloud already has real data, never upload untouched 1970 local seed defaults
+            if (!remote) {
+              if (hasRemoteRecords && incomingMs <= SEED_EPOCH_MS) return false;
+              return true;
+            }
 
-          const remoteMs = parseTimeMs(remote);
-          return incomingMs > remoteMs;
-        });
+            const remoteMs = parseTimeMs(remote);
+            return incomingMs > remoteMs;
+          })
+          .map((row) => {
+            if (table === 'meg_customers' && !row.payload?.password) {
+              const remote = remoteByKey.get(String(row[remoteKey]));
+              if (remote?.payload?.password) {
+                return { ...row, payload: { ...row.payload, password: remote.payload.password } };
+              }
+            }
+            return row;
+          });
 
         if (rowsToUpsert.length > 0) {
           const { error: upsertError } = await supabase.from(table).upsert(rowsToUpsert);

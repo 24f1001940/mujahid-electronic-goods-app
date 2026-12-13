@@ -9,6 +9,11 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 function limited(request) {
   const key = (request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
   const now = Date.now();
+  if (attempts.size > 1_000) {
+    for (const [address, entry] of attempts) {
+      if (now - entry.start > WINDOW_MS) attempts.delete(address);
+    }
+  }
   const current = attempts.get(key);
   if (!current || now - current.start > WINDOW_MS) {
     attempts.set(key, { start: now, count: 1 });
@@ -43,15 +48,17 @@ export async function POST(request) {
   const reference = typeof body?.reference === 'string' ? body.reference.trim().toUpperCase() : '';
   const phone = normalizePhone(body?.phone);
   if (!reference || reference.length > 100 || phone.length !== 10) {
-    return failure('Enter a valid reference and the mobile number used at the shop.', 400);
+    return failure('Enter a valid reference and the 10-digit mobile number used at the shop.', 400);
   }
   if (!isSharedDatabaseConfigured()) {
     return failure('Online tracking is not configured yet. Please contact the shop directly.', 503);
   }
 
   const isInvoice = reference.startsWith('MEG-');
-  const table = isInvoice ? 'meg_invoices' : 'meg_repairs';
-  const key = isInvoice ? 'invoice_no' : 'token_no';
+  const isOrder = reference.startsWith('ORD-');
+  const table = isInvoice ? 'meg_invoices' : isOrder ? 'meg_orders' : 'meg_repairs';
+  const key = isInvoice ? 'invoice_no' : isOrder ? 'order_no' : 'token_no';
+
   try {
     const { data, error } = await getAdminSupabase()
       .from(table)
@@ -60,8 +67,26 @@ export async function POST(request) {
       .maybeSingle();
     if (error) throw error;
     const record = data?.payload;
-    if (!record || normalizePhone(record.customerPhone) !== phone) {
+    if (!record || record.isDeleted || normalizePhone(record.customerPhone) !== phone) {
       return failure('No matching record was found. Check the reference and mobile number.', 404);
+    }
+
+    if (isOrder) {
+      const items = Array.isArray(record.items)
+        ? record.items.slice(0, 50).map((item) => ({
+            name: String(item?.name || 'Ordered item').slice(0, 140),
+            qty: Number(item?.qty) || 1
+          }))
+        : [];
+      return NextResponse.json({
+        success: true,
+        type: 'order',
+        reference: String(record.orderNo || reference),
+        status: String(record.status || 'NEW').slice(0, 40),
+        total: Number(record.total) || 0,
+        createdAt: String(record.createdAt || ''),
+        items
+      }, { headers: NO_STORE });
     }
 
     if (isInvoice) {

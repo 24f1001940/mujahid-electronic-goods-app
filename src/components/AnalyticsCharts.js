@@ -17,6 +17,7 @@ import {
   Cell
 } from 'recharts';
 import { TrendingUp, ArrowUpRight, ArrowDownRight, PackageCheck } from 'lucide-react';
+import { getIstDateKey } from '@/lib/db';
 
 const COLORS = ['#10b981', '#06b6d4', '#f59e0b', '#8b5cf6'];
 
@@ -29,17 +30,25 @@ export default function AnalyticsCharts({
 }) {
   const [ledgerFilter, setLedgerFilter] = useState('ALL');
 
-  // 1. Last 7 Days Sales & Profit Data
+  const activeInvoices = useMemo(() => invoices.filter((i) => !i.isDeleted), [invoices]);
+  const activeOrders = useMemo(() => orders.filter((o) => !o.isDeleted), [orders]);
+  const activeProducts = useMemo(() => products.filter((p) => !p.isDeleted), [products]);
+  const activeMovements = useMemo(() => stockMovements.filter((m) => !m.isDeleted), [stockMovements]);
+
+  // 1. Last 7 Days Sales & Profit Data (IST Asia/Kolkata business dates)
   const sevenDayData = useMemo(() => {
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const isoKey = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const isoKey = getIstDateKey(d);
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
 
-      const dayInv = invoices.filter((inv) => (inv.dateKey || inv.createdAtIso?.slice(0, 10)) === isoKey);
-      const dayOrd = orders.filter((o) => (o.createdAt || '').slice(0, 10) === isoKey);
+      const dayInv = activeInvoices.filter((inv) => {
+        const key = inv.dateKey || (inv.createdAtIso ? getIstDateKey(inv.createdAtIso) : '');
+        return key === isoKey;
+      });
+      const dayOrd = activeOrders.filter((o) => (o.createdAt ? getIstDateKey(o.createdAt) : '') === isoKey);
 
       const posSales = dayInv.reduce((s, x) => s + (Number(x.finalPayable) || 0), 0);
       const onlineSales = dayOrd.reduce((s, x) => s + (Number(x.total) || 0), 0);
@@ -53,45 +62,48 @@ export default function AnalyticsCharts({
       });
     }
     return days;
-  }, [invoices, orders, showSecretCost]);
+  }, [activeInvoices, activeOrders, showSecretCost]);
 
   // 2. Payment Mode Breakdown
   const paymentData = useMemo(() => {
     let cash = 0;
     let upi = 0;
     let udhaar = 0;
-    invoices.forEach((inv) => {
+    let other = 0;
+    activeInvoices.forEach((inv) => {
       cash += inv.paymentBreakdown?.cash ?? (inv.paymentMode === 'CASH' ? inv.paidAmount || 0 : 0);
       upi += inv.paymentBreakdown?.upi ?? (inv.paymentMode === 'UPI' ? inv.paidAmount || 0 : 0);
+      other += inv.paymentBreakdown?.other ?? 0;
       udhaar += inv.udhaarAmount || 0;
     });
-    orders.forEach((o) => {
+    activeOrders.forEach((o) => {
       upi += Number(o.total) || 0;
     });
     return [
       { name: 'UPI / Online', value: upi },
       { name: 'Cash Drawer', value: cash },
-      { name: 'Udhaar Due', value: udhaar }
+      { name: 'Udhaar Due', value: udhaar },
+      { name: 'Other / Wallet', value: other }
     ].filter((d) => d.value > 0);
-  }, [invoices, orders]);
+  }, [activeInvoices, activeOrders]);
 
   // 3. Top Stock Items Bar Chart
   const stockChartData = useMemo(() => {
-    return [...products]
+    return [...activeProducts]
       .sort((a, b) => (Number(b.stock) || 0) - (Number(a.stock) || 0))
       .slice(0, 7)
       .map((p) => ({
         name: p.name.length > 14 ? `${p.name.slice(0, 14)}…` : p.name,
         Stock: Number(p.stock) || 0
       }));
-  }, [products]);
+  }, [activeProducts]);
 
   // 4. Unified Sales / Purchase / Stock Movement Ledger
   const ledgerRows = useMemo(() => {
-    const productMap = new Map(products.map((p) => [p.id, p.name]));
-    const rows = stockMovements.map((m) => ({
+    const productMap = new Map(activeProducts.map((p) => [p.id, p.name]));
+    const rows = activeMovements.map((m) => ({
       id: `mv-${m.id}`,
-      date: m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN') : '-',
+      date: m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-',
       rawDate: m.createdAt || '',
       type: m.type || (m.quantity > 0 ? 'RESTOCK' : 'SALE'),
       item: m.productName || productMap.get(m.productId) || `Product #${m.productId}`,
@@ -104,7 +116,7 @@ export default function AnalyticsCharts({
       .filter((r) => ledgerFilter === 'ALL' || r.type === ledgerFilter)
       .sort((a, b) => (b.rawDate > a.rawDate ? 1 : -1))
       .slice(0, 30);
-  }, [stockMovements, products, ledgerFilter]);
+  }, [activeMovements, activeProducts, ledgerFilter]);
 
   return (
     <div className="space-y-6 animate-fade-in">

@@ -2,25 +2,27 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import Fuse from 'fuse.js';
 import {
   Search, Mic, Sun, Moon, Lock, Unlock, Eye, EyeOff, ShoppingCart,
   Trash2, Upload, Wrench, Package, QrCode, Layers, MapPin,
   BookOpen, TrendingUp, Database, History, Store, Info, Compass,
   Wallet, Cloud, Smartphone, ShoppingBag, X, LayoutDashboard,
-  Tag, Star, User, Heart, Plus, Minus, ArrowRight, ArrowLeft
+  Tag, Star, User, Heart, Plus, Minus, ArrowRight, ArrowLeft, AlertTriangle, RefreshCw
 } from 'lucide-react';
 import {
   db,
   initDatabase,
   SHOP_CONFIG,
   generateId,
+  getIstDateKey,
+  safeMergeByUniqueKey,
   safeMergePublicData,
   softDeleteRecord,
   clearTestTransactionsOnly,
   wipeEntireDatabaseClean,
   reloadDefaultShopData
 } from '@/lib/db';
+import { searchProducts } from '@/lib/productSearch';
 import { generateInvoicePDF } from '@/lib/pdfGenerator';
 import { syncDeviceWithCloud } from '@/lib/cloudSync';
 import { calculatePayment } from '@/lib/finance';
@@ -53,6 +55,8 @@ export default function MujahidElectronicApp() {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [sendingEmail, setSendingEmail] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [syncStatusInfo, setSyncStatusInfo] = useState({ state: 'idle', message: '', syncedAt: '' });
+  const [dbSchemaStatus, setDbSchemaStatus] = useState(null);
   const [todayStr, setTodayStr] = useState('');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const autoSyncTimer = useRef(null);
@@ -96,9 +100,13 @@ export default function MujahidElectronicApp() {
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [publicTrackQuery, setPublicTrackQuery] = useState('');
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [trackNotice, setTrackNotice] = useState('');
   const [warrantySearchPhone, setWarrantySearchPhone] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [showSecretCost, setShowSecretCost] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [newRawMaterial, setNewRawMaterial] = useState({ name: '', stock: '', unitCost: '', qtyPerKit: '1' });
 
   // Admin POS 2-Step Billing & Checkout States
   const [posStep, setPosStep] = useState('ITEMS'); // 'ITEMS' | 'PAYMENT'
@@ -149,28 +157,28 @@ export default function MujahidElectronicApp() {
       db.walletTopups.reverse().toArray(),
       db.stockMovements.reverse().toArray()
     ]);
+    const activeQrs = q.filter((item) => !item.isDeleted);
     setProducts(p.filter((item) => !item.isDeleted));
-setQrs(q.filter((item) => !item.isDeleted));
-setCoupons(cp.filter((item) => !item.isDeleted));
-setKhataList(kh.filter((item) => !item.isDeleted));
-    
-    setRepairs(r);
-    setInvoices(inv);
-    
-    setExpenses(exp);
-    setRawMaterials(raw);
-    setOrders(ord);
-    
-    setReviewRequests(rv);
-    setRedeemRequests(rd);
-    setWalletTopups(wt);
-    setStockMovements(sm);
-    if (q.length > 0 && !selectedQrId) setSelectedQrId(q[0].id);
+    setQrs(activeQrs);
+    setCoupons(cp.filter((item) => !item.isDeleted));
+    setKhataList(kh.filter((item) => !item.isDeleted && (Number(item.totalUdhaar) || 0) > 0));
+    setRepairs(r.filter((item) => !item.isDeleted));
+    setInvoices(inv.filter((item) => !item.isDeleted));
+    setExpenses(exp.filter((item) => !item.isDeleted));
+    setRawMaterials(raw.filter((item) => !item.isDeleted));
+    setOrders(ord.filter((item) => !item.isDeleted));
+    setReviewRequests(rv.filter((item) => !item.isDeleted));
+    setRedeemRequests(rd.filter((item) => !item.isDeleted));
+    setWalletTopups(wt.filter((item) => !item.isDeleted));
+    setStockMovements(sm.filter((item) => !item.isDeleted));
+    if (activeQrs.length > 0 && !activeQrs.some((qr) => Number(qr.id) === Number(selectedQrId))) {
+      setSelectedQrId(activeQrs[0].id);
+    }
 
     const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('meg_customer_phone') : null;
     if (savedPhone) {
       const cust = await db.customers.where('phone').equals(savedPhone).first();
-      if (cust) {
+      if (cust && !cust.isDeleted) {
         setCurrentCustomer(cust);
         setPublicCustomerName((prev) => prev || cust.name || '');
         setPublicCustomerPhone((prev) => prev || cust.phone || '');
@@ -179,13 +187,34 @@ setKhataList(kh.filter((item) => !item.isDeleted));
     }
   }, [selectedQrId]);
 
+  const fetchDbSchemaStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/db-status', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setDbSchemaStatus(data);
+      }
+    } catch {}
+  }, []);
+
   const runCloudSync = useCallback(async ({ replaceCloud = false, notify = false } = {}) => {
-    if (syncInFlight.current || !isAdminRef.current || !isOnlineRef.current) return { success: false };
+    if (!isOnlineRef.current) {
+      setSyncStatusInfo((prev) => ({ ...prev, state: 'offline', message: 'Offline — changes saved locally' }));
+      if (notify) alert('You are currently offline. Changes are saved locally and will sync when online.');
+      return { success: false };
+    }
+    if (syncInFlight.current || !isAdminRef.current) return { success: false };
     syncInFlight.current = true;
     setSyncingCloud(true);
+    setSyncStatusInfo((prev) => ({ ...prev, state: 'syncing', message: 'Syncing with Supabase...' }));
     try {
       const result = await syncDeviceWithCloud({ replaceCloud });
-      if (result.success) await refreshAllData();
+      if (result.success) {
+        await refreshAllData();
+        setSyncStatusInfo({ state: 'synced', message: result.message, syncedAt: result.syncedAt || new Date().toISOString() });
+      } else {
+        setSyncStatusInfo((prev) => ({ ...prev, state: 'error', message: result.message || 'Cloud sync failed' }));
+      }
       if (notify) alert(result.message);
       return result;
     } finally {
@@ -204,7 +233,7 @@ setKhataList(kh.filter((item) => !item.isDeleted));
 
   // Client Initialization + Persistent Cart + Supabase Public Sync
   useEffect(() => {
-    const todayTimer = window.setTimeout(() => setTodayStr(new Date().toISOString().slice(0, 10)), 0);
+    const todayTimer = window.setTimeout(() => setTodayStr(getIstDateKey()), 0);
 
     const setup = async () => {
       try {
@@ -220,12 +249,12 @@ setKhataList(kh.filter((item) => !item.isDeleted));
 
         // Pull latest live data from Supabase
         const savedPhone = localStorage.getItem('meg_customer_phone') || '';
-       const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
-const pubData = await pubRes.json();
-if (pubData.success) {
-  await safeMergePublicData(pubData);
-  await refreshAllData();
-}
+        const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
+        const pubData = await pubRes.json();
+        if (pubData.success || pubData.productsSynced || pubData.couponsSynced || pubData.qrsSynced) {
+          await safeMergePublicData(pubData);
+          await refreshAllData();
+        }
       } catch (error) {
         console.error('Shop data load handled:', error);
       } finally {
@@ -233,11 +262,15 @@ if (pubData.success) {
       }
 
       try {
-        const response = await fetch('/api/auth/session');
+        const response = await fetch('/api/auth/session', { cache: 'no-store' });
         const session = await response.json();
-        setIsAdmin(session.authenticated === true);
-        isAdminRef.current = session.authenticated === true;
-        if (session.authenticated === true) scheduleAutoSync();
+        const authed = session.authenticated === true;
+        setIsAdmin(authed);
+        isAdminRef.current = authed;
+        if (authed) {
+          fetchDbSchemaStatus();
+          runCloudSync();
+        }
       } catch {
         setIsAdmin(false);
         isAdminRef.current = false;
@@ -277,7 +310,7 @@ if (pubData.success) {
       window.removeEventListener('focus', handleFocus);
       window.clearTimeout(autoSyncTimer.current);
     };
-  }, [refreshAllData, scheduleAutoSync]);
+  }, [refreshAllData, scheduleAutoSync, runCloudSync, fetchDbSchemaStatus]);
 
   // Auto-save Public Cart to localStorage whenever it changes
   useEffect(() => {
@@ -350,34 +383,9 @@ if (pubData.success) {
       });
     }
 
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (q) {
-      const fuse = new Fuse(baseList, {
-        keys: ['name', 'hi', 'ur', 'keywords', 'category'],
-        threshold: 0.45,
-        ignoreLocation: true,
-        minMatchCharLength: 2
-      });
-      const fuseResults = fuse.search(q).map(r => r.item);
-
-      const subResults = baseList.filter(p => {
-        const hay = `${p.name} ${p.hi || ''} ${p.ur || ''} ${p.keywords || ''}`.toLowerCase();
-        if (hay.includes(q)) return true;
-        const tokens = q.split(/\s+/);
-        return tokens.every(token => {
-          let tIdx = 0;
-          for (let i = 0; i < hay.length && tIdx < token.length; i++) {
-            if (hay[i] === token[tIdx]) tIdx++;
-          }
-          return tIdx === token.length;
-        });
-      });
-
-      const combined = [...fuseResults];
-      subResults.forEach(item => {
-        if (!combined.some(c => c.id === item.id)) combined.push(item);
-      });
-      baseList = combined;
+      baseList = searchProducts(baseList, q);
     }
 
     if (!isAdmin) {
@@ -439,21 +447,26 @@ if (pubData.success) {
   // ================= CUSTOMER AUTH, PROFILE, WALLET TOPUP & REDEEM =================
   const pushPublicAction = async (action, data) => {
     try {
-      await fetch('/api/public-sync', {
+      const res = await fetch('/api/public-sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, data })
       });
-    } catch {}
+      const json = await res.json().catch(() => ({}));
+      return { ok: res.ok && json.success === true, status: res.status, data: json };
+    } catch (err) {
+      return { ok: false, status: 0, data: { offline: true, error: err?.message || 'Network unavailable' } };
+    }
   };
 
   const handleCustomerSignup = async ({ name, phone, email, password }) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    if (cleanPhone.length < 10) return alert('Please enter a valid 10-digit mobile number.');
-    const existing = await db.customers.where('phone').equals(cleanPhone).first();
-    if (existing) return alert('Account already exists for this mobile number. Please login!');
+    if (cleanPhone.length !== 10) return { success: false, error: 'Please enter a valid 10-digit mobile number.' };
+
     const now = new Date().toISOString();
+    const newId = generateId();
     const customer = {
+      id: newId,
       name: name.trim(),
       phone: cleanPhone,
       email: email.trim(),
@@ -463,54 +476,96 @@ if (pubData.success) {
       createdAt: now,
       updatedAt: now
     };
-    const id = await db.customers.add(customer);
-    const saved = { ...customer, id };
-    await pushPublicAction('customer_upsert', saved);
+
+    const res = await pushPublicAction('customer_signup', customer);
+    if (!res.ok) {
+      if (res.status === 409) {
+        return { success: false, error: res.data?.error || 'Account already exists for this mobile number. Please login!' };
+      }
+      if (!res.data?.offline) {
+        return { success: false, error: res.data?.error || 'Signup failed. Please try again.' };
+      }
+      const existingLocal = await db.customers.where('phone').equals(cleanPhone).first();
+      if (existingLocal) {
+        return { success: false, error: 'Account already exists locally for this mobile number. Please login!' };
+      }
+    }
+
+    const saved = res.data?.customer ? { ...res.data.customer } : customer;
+    await safeMergeByUniqueKey(db.customers, [saved], 'phone');
+    const localCust = await db.customers.where('phone').equals(cleanPhone).first();
     localStorage.setItem('meg_customer_phone', cleanPhone);
-    setCurrentCustomer(saved);
-    setPublicCustomerName(saved.name);
-    setPublicCustomerPhone(saved.phone);
+    setCurrentCustomer(localCust || saved);
+    setPublicCustomerName((localCust || saved).name);
+    setPublicCustomerPhone(cleanPhone);
     alert('✅ Account created! Leave a Google Maps review or add money in your Wallet tab.');
     await refreshAllData();
+    return { success: true };
   };
 
   const handleCustomerLogin = async ({ phone, password }) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    try {
-      const res = await fetch(`/api/public-sync?phone=${encodeURIComponent(cleanPhone)}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (data.success && data.customer) await db.customers.put(data.customer);
-      if (data.success && data.orders?.length > 0) await db.orders.bulkPut(data.orders);
-    } catch {}
+    if (cleanPhone.length !== 10) return { success: false, error: 'Enter a valid 10-digit mobile number.' };
 
-    const cust = await db.customers.where('phone').equals(cleanPhone).first();
-    if (!cust || cust.password !== password) {
-      return alert('Invalid mobile number or password.');
+    const res = await pushPublicAction('customer_login', { phone: cleanPhone, password });
+    if (res.ok && res.data?.customer) {
+      await safeMergeByUniqueKey(db.customers, [res.data.customer], 'phone');
+      if (res.data.orders?.length) await safeMergeByUniqueKey(db.orders, res.data.orders, 'orderNo');
+      if (res.data.walletTopups?.length) await db.walletTopups.bulkPut(res.data.walletTopups);
+      if (res.data.reviewRequests?.length) await db.reviewRequests.bulkPut(res.data.reviewRequests);
+      if (res.data.redeemRequests?.length) await db.redeemRequests.bulkPut(res.data.redeemRequests);
+
+      const cust = await db.customers.where('phone').equals(cleanPhone).first();
+      const activeCust = cust || res.data.customer;
+      localStorage.setItem('meg_customer_phone', cleanPhone);
+      setCurrentCustomer(activeCust);
+      setPublicCustomerName(activeCust.name || '');
+      setPublicCustomerPhone(activeCust.phone || '');
+      setPublicCustomerAddress(activeCust.address || '');
+      setShowCustomerModal(false);
+      await refreshAllData();
+      return { success: true };
+    }
+
+    if (res.status === 401 || res.status === 400) {
+      return { success: false, error: res.data?.error || 'Invalid mobile number or password.' };
+    }
+
+    // Offline fallback only when server is unreachable
+    const localCust = await db.customers.where('phone').equals(cleanPhone).first();
+    if (!localCust || localCust.password !== password) {
+      return { success: false, error: res.data?.error || 'Invalid mobile number or password.' };
     }
     localStorage.setItem('meg_customer_phone', cleanPhone);
-    setCurrentCustomer(cust);
-    setPublicCustomerName(cust.name || '');
-    setPublicCustomerPhone(cust.phone || '');
-    setPublicCustomerAddress(cust.address || '');
+    setCurrentCustomer(localCust);
+    setPublicCustomerName(localCust.name || '');
+    setPublicCustomerPhone(localCust.phone || '');
+    setPublicCustomerAddress(localCust.address || '');
     setShowCustomerModal(false);
     await refreshAllData();
+    return { success: true };
   };
 
   const handleUpdateCustomerProfile = async ({ name, email, address }) => {
     if (!currentCustomer) return;
+    const now = new Date().toISOString();
     const updated = {
       ...currentCustomer,
       name: name.trim() || currentCustomer.name,
       email: email.trim(),
       address: address.trim(),
-      updatedAt: new Date().toISOString()
+      updatedAt: now
     };
     await db.customers.update(currentCustomer.id, updated);
-    await pushPublicAction('customer_upsert', updated);
-    setCurrentCustomer(updated);
-    setPublicCustomerName(updated.name);
-    setPublicCustomerAddress(updated.address);
-    alert('✅ Profile saved!');
+    const res = await pushPublicAction('customer_upsert', updated);
+    const finalCust = res.data?.customer ? { ...updated, ...res.data.customer, id: currentCustomer.id } : updated;
+    if (res.ok && res.data?.customer) {
+      await db.customers.update(currentCustomer.id, finalCust);
+    }
+    setCurrentCustomer(finalCust);
+    setPublicCustomerName(finalCust.name);
+    setPublicCustomerAddress(finalCust.address);
+    alert(res.ok ? '✅ Profile saved and synced!' : '✅ Profile saved locally (will sync when online).');
     await refreshAllData();
   };
 
@@ -526,58 +581,85 @@ if (pubData.success) {
     if (!amount || amount < 10 || !utr.trim()) {
       return alert('Enter valid amount (min ₹10) and 12-digit UPI UTR!');
     }
+    const now = new Date().toISOString();
     const req = {
-      id: Date.now(),
+      id: generateId(),
       customerPhone: currentCustomer.phone,
       customerName: currentCustomer.name,
-      amount,
+      amount: Number(amount),
       utr: utr.trim(),
       status: 'PENDING',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'PENDING_SYNC'
     };
     await db.walletTopups.add(req);
-    await pushPublicAction('wallet_topup_create', req);
+    const res = await pushPublicAction('wallet_topup_create', req);
+    if (res.ok) {
+      await db.walletTopups.update(req.id, { syncStatus: 'SYNCED' });
+    }
     await refreshAllData();
-    alert(`✅ Add-money request for ₹${amount} submitted! Wallet will update once approved by Admin.`);
+    alert(
+      res.ok
+        ? `✅ Add-money request for ₹${amount} submitted! Wallet will update once approved by Admin.`
+        : `⚠️ Saved locally (server sync failed: ${res.data?.error || 'offline'}). Please retry or inform the shop.`
+    );
   };
 
   const handleSubmitGoogleReview = async (reviewerName) => {
     if (!currentCustomer) return;
     if (!reviewerName.trim()) return alert('Enter the name you used on Google Maps.');
+    const now = new Date().toISOString();
     const req = {
-      id: Date.now(),
+      id: generateId(),
       customerPhone: currentCustomer.phone,
       customerName: currentCustomer.name,
       reviewerName: reviewerName.trim(),
       rewardAmount: 50,
       status: 'PENDING',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'PENDING_SYNC'
     };
     await db.reviewRequests.add(req);
-    await pushPublicAction('review_request_create', req);
+    const res = await pushPublicAction('review_request_create', req);
+    if (res.ok) {
+      await db.reviewRequests.update(req.id, { syncStatus: 'SYNCED' });
+    }
     await refreshAllData();
-    alert('✅ Review submitted! Once verified by Mujahid Electronic Goods, ₹50 will be credited to your wallet.');
+    alert(
+      res.ok
+        ? '✅ Review submitted! Once verified by Mujahid Electronic Goods, ₹50 will be credited to your wallet.'
+        : `⚠️ Review saved locally (cloud sync pending: ${res.data?.error || 'offline'}).`
+    );
   };
 
   const handleRequestRedeem = async (upiId) => {
     if (!currentCustomer || (currentCustomer.walletBalance || 0) < 50) return;
     if (!upiId.trim()) return alert('Please enter your UPI ID.');
+    const now = new Date().toISOString();
     const req = {
-      id: Date.now(),
+      id: generateId(),
       customerPhone: currentCustomer.phone,
       customerName: currentCustomer.name,
       upiId: upiId.trim(),
       amount: currentCustomer.walletBalance,
       status: 'PENDING',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: 'PENDING_SYNC'
     };
     await db.redeemRequests.add(req);
-    await pushPublicAction('redeem_request_create', req);
+    const res = await pushPublicAction('redeem_request_create', req);
+    if (res.ok) {
+      await db.redeemRequests.update(req.id, { syncStatus: 'SYNCED' });
+    }
     await refreshAllData();
-    alert(`✅ Redeem request for ₹${currentCustomer.walletBalance} to ${upiId.trim()} submitted!`);
+    alert(
+      res.ok
+        ? `✅ Redeem request for ₹${currentCustomer.walletBalance} to ${upiId.trim()} submitted!`
+        : `⚠️ Saved locally (cloud sync pending: ${res.data?.error || 'offline'}).`
+    );
   };
 
   // ================= PUBLIC CART CALCULATIONS & UPI-ONLY ORDER =================
@@ -601,7 +683,7 @@ if (pubData.success) {
   const handleApplyCoupon = () => {
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
-    const found = coupons.find((c) => c.code.toUpperCase() === code && c.active !== false);
+    const found = coupons.find((c) => c.code.toUpperCase() === code && c.active !== false && !c.isDeleted);
     if (!found) return alert('Invalid or expired coupon code.');
     if (publicCartSubtotal < (found.minOrder || 0)) {
       return alert(`Minimum order of ₹${found.minOrder} required for coupon ${found.code}.`);
@@ -612,21 +694,23 @@ if (pubData.success) {
   const handlePlaceDirectOrder = async () => {
     if (publicCart.length === 0) return;
     const finalName = (publicCustomerName || currentCustomer?.name || '').trim();
-    const finalPhone = (publicCustomerPhone || currentCustomer?.phone || '').trim();
+    const rawPhone = (publicCustomerPhone || currentCustomer?.phone || '').trim();
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
     const finalAddr = (publicCustomerAddress || currentCustomer?.address || '').trim();
-    if (!finalName || !finalPhone) {
-      return alert('Please enter your Name and Mobile Number to place the order.');
+    if (!finalName || cleanPhone.length !== 10) {
+      return alert('Please enter your Name and a valid 10-digit Mobile Number to place the order.');
     }
     if (publicCartFinalTotal > 0 && !checkoutUtr.trim()) {
       return alert('Please scan the UPI QR code and enter the 12-digit UTR / Reference No. to complete payment.');
     }
 
     const now = new Date();
-    const orderNo = `ORD-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${now.getTime().toString().slice(-6)}`;
+    const istKey = getIstDateKey(now).replace(/-/g, '');
+    const orderNo = `ORD-${istKey}-${now.getTime().toString().slice(-6)}-${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
     const order = {
       orderNo,
       customerName: finalName,
-      customerPhone: finalPhone,
+      customerPhone: cleanPhone,
       address: finalAddr,
       items: publicCart.map(({ id, name, qty, displayPrice }) => ({ id, name, qty, displayPrice })),
       subtotal: publicCartSubtotal,
@@ -639,20 +723,25 @@ if (pubData.success) {
       status: 'NEW',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
-      syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
+      syncStatus: 'PENDING_SYNC'
     };
 
-    await db.orders.add(order);
-    await pushPublicAction('order_create', order);
+    const res = await pushPublicAction('order_create', order);
+    if (!res.ok && !res.data?.offline) {
+      return alert(`⚠️ Could not submit order to shop server: ${res.data?.error || 'Please try again or contact the shop.'}`);
+    }
+
+    const finalOrder = { ...order, syncStatus: res.ok ? 'SYNCED' : 'PENDING_SYNC' };
+    await safeMergeByUniqueKey(db.orders, [finalOrder], 'orderNo');
 
     if (walletDiscount > 0 && currentCustomer) {
       const updatedCust = {
         ...currentCustomer,
-        walletBalance: Math.max(0, (currentCustomer.walletBalance || 0) - walletDiscount),
+        walletBalance: res.data?.customer?.walletBalance ?? Math.max(0, (currentCustomer.walletBalance || 0) - walletDiscount),
         updatedAt: now.toISOString()
       };
       await db.customers.update(currentCustomer.id, updatedCust);
-      await pushPublicAction('customer_upsert', updatedCust);
+      setCurrentCustomer(updatedCust);
     }
 
     setPublicCart([]);
@@ -662,8 +751,38 @@ if (pubData.success) {
     setUseWalletInCart(false);
     setCheckoutUtr('');
     setShowPublicCartModal(false);
-    setOrderSuccessData(order);
+    setOrderSuccessData(finalOrder);
     await refreshAllData();
+  };
+
+  // ================= CROSS-DEVICE PUBLIC TRACKING LOOKUP =================
+  const handleTrackLookup = async (e) => {
+    if (e) e.preventDefault();
+    const q = publicTrackQuery.trim();
+    if (q.length < 6) {
+      setTrackNotice('Enter a 10-digit mobile number or full Order / Repair / Bill number (e.g. ORD-..., REP-..., MEG-...).');
+      return;
+    }
+    setTrackLoading(true);
+    setTrackNotice('');
+    try {
+      const res = await fetch(`/api/public-sync?query=${encodeURIComponent(q)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (data.success || data.orders || data.repairs || data.invoices) {
+        await safeMergePublicData(data);
+        await refreshAllData();
+        const foundAny = (data.orders?.length || 0) + (data.repairs?.length || 0) + (data.invoices?.length || 0) > 0;
+        if (!foundAny) {
+          setTrackNotice('No matching online order, repair ticket, or bill found in cloud records for this reference/mobile.');
+        }
+      } else {
+        setTrackNotice(data.error || 'Could not reach cloud tracking right now; showing locally saved records.');
+      }
+    } catch {
+      setTrackNotice('Offline — showing locally saved records only.');
+    } finally {
+      setTrackLoading(false);
+    }
   };
 
   // ================= COMPRESSED IMAGE & INLINE STOCK HANDLERS =================
@@ -683,26 +802,31 @@ if (pubData.success) {
   };
 
   const handleQuickStockAdjust = async (prod, delta) => {
-    const nextStock = Math.max(0, (Number(prod.stock) || 0) + delta);
+    const prevStock = Number(prod.stock) || 0;
+    const nextStock = Math.max(0, prevStock + delta);
     const now = new Date().toISOString();
     await db.transaction('rw', db.products, db.stockMovements, db.auditLogs, async () => {
       await db.products.update(prod.id, { stock: nextStock, updatedAt: now });
       await db.stockMovements.add({
+        id: generateId(),
         productId: prod.id,
         productName: prod.name,
         type: delta > 0 ? 'RESTOCK' : 'ADJUSTMENT',
-        quantity: nextStock - (Number(prod.stock) || 0),
-        previousStock: Number(prod.stock) || 0,
+        quantity: nextStock - prevStock,
+        previousStock: prevStock,
         newStock: nextStock,
         referenceId: delta > 0 ? 'Quick Restock' : 'Stock Adjustment',
         createdAt: now,
+        updatedAt: now,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
       await db.auditLogs.add({
+        id: generateId(),
         action: 'ADJUST_STOCK',
         entityType: 'product',
         entityId: prod.id,
         createdAt: now,
+        updatedAt: now,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
     });
@@ -710,24 +834,53 @@ if (pubData.success) {
     scheduleAutoSync();
   };
 
-  const handleEditProductPrice = async (prod) => {
-    const newFixed = prompt(`Enter Fixed Selling Price for "${prod.name}":`, prod.displayPrice);
-    if (newFixed === null) return;
-    const newMrp = prompt(`Enter MRP (Strikethrough Price) for "${prod.name}":`, prod.mrp || getPricingMeta(prod).mrp);
-    const newCost = prompt(`Enter Secret Cost Price for "${prod.name}":`, prod.costPrice);
-    await db.products.update(prod.id, {
-      displayPrice: Number(newFixed) || prod.displayPrice,
-      mrp: newMrp !== null ? Number(newMrp) : prod.mrp,
-      costPrice: newCost !== null ? Number(newCost) : prod.costPrice,
-      updatedAt: new Date().toISOString()
+  const handleSaveProductEdit = async (e) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    const now = new Date().toISOString();
+    const existing = await db.products.get(editingProduct.id);
+    const prevStock = Number(existing?.stock) || 0;
+    const nextStock = Math.max(0, Number(editingProduct.stock) || 0);
+    const nextDisplayPrice = Math.max(0, Number(editingProduct.displayPrice) || 0);
+    const nextMrp = Math.max(nextDisplayPrice, Number(editingProduct.mrp) || 0);
+
+    await db.transaction('rw', db.products, db.stockMovements, async () => {
+      await db.products.update(editingProduct.id, {
+        name: editingProduct.name.trim() || existing.name,
+        category: editingProduct.category.trim() || existing.category,
+        displayPrice: nextDisplayPrice,
+        mrp: nextMrp,
+        minPrice: Math.max(0, Number(editingProduct.minPrice) || 0),
+        costPrice: Math.max(0, Number(editingProduct.costPrice) || 0),
+        stock: nextStock,
+        warranty: editingProduct.warranty.trim() || 'Standard Warranty',
+        description: editingProduct.description || '',
+        updatedAt: now
+      });
+      if (nextStock !== prevStock) {
+        await db.stockMovements.add({
+          id: generateId(),
+          productId: editingProduct.id,
+          productName: editingProduct.name.trim() || existing.name,
+          type: nextStock > prevStock ? 'RESTOCK' : 'ADJUSTMENT',
+          quantity: nextStock - prevStock,
+          previousStock: prevStock,
+          newStock: nextStock,
+          referenceId: 'Product Edit',
+          createdAt: now,
+          updatedAt: now,
+          syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
+        });
+      }
     });
+    setEditingProduct(null);
     await refreshAllData();
     scheduleAutoSync();
   };
 
   const handleDeleteSingleProduct = async (prod) => {
     if (!confirm(`Delete "${prod.name}" from stock?`)) return;
-    await db.products.delete(prod.id);
+    await softDeleteRecord(db.products, prod.id);
     await refreshAllData();
     scheduleAutoSync();
   };
@@ -735,15 +888,31 @@ if (pubData.success) {
   // ================= ADMIN COUPON, WALLET TOPUP & REVIEW APPROVALS =================
   const handleAddCoupon = async (e) => {
     e.preventDefault();
-    if (!newCoupon.code.trim()) return alert('Enter Coupon Code!');
-    await db.coupons.put({
-      code: newCoupon.code.trim().toUpperCase(),
-      type: newCoupon.type,
-      value: Number(newCoupon.value) || 0,
-      minOrder: Number(newCoupon.minOrder) || 0,
-      active: true,
-      updatedAt: new Date().toISOString()
-    });
+    const code = newCoupon.code.trim().toUpperCase();
+    if (!code) return alert('Enter Coupon Code!');
+    const now = new Date().toISOString();
+    const existing = await db.coupons.where('code').equals(code).first();
+    if (existing) {
+      await db.coupons.update(existing.id, {
+        type: newCoupon.type,
+        value: Number(newCoupon.value) || 0,
+        minOrder: Number(newCoupon.minOrder) || 0,
+        active: true,
+        isDeleted: false,
+        updatedAt: now
+      });
+    } else {
+      await db.coupons.add({
+        id: generateId(),
+        code,
+        type: newCoupon.type,
+        value: Number(newCoupon.value) || 0,
+        minOrder: Number(newCoupon.minOrder) || 0,
+        active: true,
+        isDeleted: false,
+        updatedAt: now
+      });
+    }
     setNewCoupon({ code: '', type: 'PERCENT', value: '10', minOrder: '300' });
     await refreshAllData();
     scheduleAutoSync();
@@ -805,33 +974,54 @@ if (pubData.success) {
       const needed = (rm.qtyPerKit || 1) * kitsToBuild;
       if (rm.stock < needed) return alert(`Not enough "${rm.name}"! Needed: ${needed}, Available: ${rm.stock}`);
     }
+    const now = new Date().toISOString();
     for (const rm of rawMaterials) {
       const needed = (rm.qtyPerKit || 1) * kitsToBuild;
-      await db.rawMaterials.update(rm.id, { stock: rm.stock - needed, updatedAt: new Date().toISOString() });
+      await db.rawMaterials.update(rm.id, { stock: rm.stock - needed, updatedAt: now });
     }
     const dawatProd = products.find(p => p.name.toLowerCase().includes('dawat mic'));
     if (dawatProd) {
-      const newStock = (Number(dawatProd.stock) || 0) + kitsToBuild;
+      const prevStock = Number(dawatProd.stock) || 0;
+      const newStock = prevStock + kitsToBuild;
       await db.products.update(dawatProd.id, {
         stock: newStock,
-        arrivalDate: `Assembled on ${new Date().toLocaleString('en-IN')}`,
-        updatedAt: new Date().toISOString()
+        arrivalDate: `Assembled on ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`,
+        updatedAt: now
       });
       await db.stockMovements.add({
+        id: generateId(),
         productId: dawatProd.id,
         productName: dawatProd.name,
         type: 'RESTOCK',
         quantity: kitsToBuild,
-        previousStock: Number(dawatProd.stock) || 0,
+        previousStock: prevStock,
         newStock,
         referenceId: 'Kit Assembly',
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
     }
     await refreshAllData();
     scheduleAutoSync();
     alert(`✅ Assembled ${kitsToBuild} Dawat Mic Set(s)!`);
+  };
+
+  const handleAddRawMaterial = async (e) => {
+    e.preventDefault();
+    if (!newRawMaterial.name.trim()) return alert('Enter raw material name!');
+    const now = new Date().toISOString();
+    await db.rawMaterials.add({
+      id: generateId(),
+      name: newRawMaterial.name.trim(),
+      stock: Math.max(0, Number(newRawMaterial.stock) || 0),
+      unitCost: Math.max(0, Number(newRawMaterial.unitCost) || 0),
+      qtyPerKit: Math.max(1, Number(newRawMaterial.qtyPerKit) || 1),
+      updatedAt: now
+    });
+    setNewRawMaterial({ name: '', stock: '', unitCost: '', qtyPerKit: '1' });
+    await refreshAllData();
+    scheduleAutoSync();
   };
 
   // ================= ADMIN LOGIN =================
@@ -849,9 +1039,12 @@ if (pubData.success) {
         setLoginError(result.message || 'Unable to sign in.');
         return;
       }
+      isAdminRef.current = true;
       setIsAdmin(true);
       setShowLoginModal(false);
       setLoginPin('');
+      fetchDbSchemaStatus();
+      runCloudSync();
     } catch {
       setLoginError('Unable to reach the authentication service.');
     }
@@ -859,6 +1052,7 @@ if (pubData.success) {
 
   const handleAdminLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    isAdminRef.current = false;
     setIsAdmin(false);
     setShowSecretCost(false);
     setCart([]);
@@ -925,10 +1119,10 @@ if (pubData.success) {
       return null;
     }
     const now = new Date();
-    const invoiceNo = `MEG-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${now.getTime().toString().slice(-6)}-${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
-    const createdAt = now.toLocaleString('en-IN');
-    const dateOnly = now.toLocaleDateString('en-IN');
-    const dateKey = now.toISOString().slice(0, 10);
+    const dateKey = getIstDateKey(now);
+    const invoiceNo = `MEG-${dateKey.replace(/-/g, '')}-${now.getTime().toString().slice(-6)}-${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
+    const createdAt = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const dateOnly = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
     const updatedAt = now.toISOString();
 
     const invoiceData = {
@@ -949,7 +1143,7 @@ if (pubData.success) {
       qrUsed: activeQr.name,
       upiIdUsed: activeQr.upiId,
       createdAt,
-      createdAtIso: now.toISOString(),
+      createdAtIso: updatedAt,
       dateOnly,
       dateKey,
       updatedAt,
@@ -978,6 +1172,7 @@ if (pubData.success) {
             const newStock = availableStock - item.qty;
             await db.products.update(item.id, { stock: newStock, updatedAt });
             await db.stockMovements.add({
+              id: generateId(),
               productId: item.id,
               productName: item.name,
               type: 'SALE',
@@ -986,17 +1181,19 @@ if (pubData.success) {
               newStock,
               referenceId: invoiceNo,
               createdAt: updatedAt,
+              updatedAt,
               syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
             });
           }
 
           if (udhaarAmount > 0) {
-            const cleanPhone = custPhone.trim() || `WALKIN-${Date.now().toString().slice(-4)}`;
+            const cleanPhone = custPhone.replace(/\D/g, '').slice(-10) || `WALKIN-${Date.now().toString().slice(-4)}`;
             const existingKhata = await db.khata.where('customerPhone').equals(cleanPhone).first();
             if (existingKhata) {
               await db.khata.update(existingKhata.id, {
                 customerName: custName.trim() || existingKhata.customerName,
                 totalUdhaar: (existingKhata.totalUdhaar || 0) + udhaarAmount,
+                isDeleted: false,
                 updatedAt
               });
             } else {
@@ -1005,25 +1202,30 @@ if (pubData.success) {
                 customerPhone: cleanPhone,
                 customerEmail: custEmail.trim(),
                 totalUdhaar: udhaarAmount,
+                isDeleted: false,
                 updatedAt
               });
             }
             await db.khataTransactions.add({
+              id: generateId(),
               customerPhone: cleanPhone,
               customerName: custName.trim() || 'Customer',
               type: 'CREDIT',
               amount: udhaarAmount,
               invoiceNo,
               createdAt: updatedAt,
+              updatedAt,
               syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
             });
           }
 
           await db.auditLogs.add({
+            id: generateId(),
             action: 'CREATE',
             entityType: 'invoice',
             entityId: invoiceNo,
             createdAt: updatedAt,
+            updatedAt,
             syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
           });
         }
@@ -1099,7 +1301,7 @@ if (pubData.success) {
         const msg = buildBillText(inv).replace(/\*/g, '');
         const subject = `Cash Memo ${inv.invoiceNo} - ${SHOP_CONFIG.name}`;
         window.open(
-          `mailto:${inv.customerEmail}?cc=saqib29abubakar@gmail.com&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`,
+          `mailto:${inv.customerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msg)}`,
           '_self'
         );
       }
@@ -1140,17 +1342,22 @@ if (pubData.success) {
     const received = Number(amountStr) || 0;
     if (received <= 0) return alert('Enter an amount greater than zero.');
     const newBalance = Math.max(0, khataItem.totalUdhaar - received);
-    const now = new Date();
+    const nowIso = new Date().toISOString();
     await db.transaction('rw', db.khata, db.khataTransactions, async () => {
-      if (newBalance === 0) await db.khata.delete(khataItem.id);
-      else await db.khata.update(khataItem.id, { totalUdhaar: newBalance, updatedAt: now.toISOString() });
+      await db.khata.update(khataItem.id, {
+        totalUdhaar: newBalance,
+        isDeleted: newBalance === 0,
+        updatedAt: nowIso
+      });
       await db.khataTransactions.add({
+        id: generateId(),
         customerPhone: khataItem.customerPhone,
         customerName: khataItem.customerName,
         type: 'PAYMENT',
         amount: Math.min(received, khataItem.totalUdhaar),
         paymentMode: 'CASH_OR_UPI',
-        createdAt: now.toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
     });
@@ -1160,17 +1367,19 @@ if (pubData.success) {
 
   const handleAddExpense = async (e) => {
     e.preventDefault();
-    if (!newExpense.title || !newExpense.amount) return alert('Enter Expense Reason & Amount!');
+    if (!newExpense.title.trim() || !newExpense.amount) return alert('Enter Expense Reason & Amount!');
     const now = new Date();
+    const nowIso = now.toISOString();
     await db.expenses.add({
-      title: newExpense.title,
+      id: generateId(),
+      title: newExpense.title.trim(),
       amount: Number(newExpense.amount) || 0,
       category: newExpense.category,
-      dateOnly: now.toLocaleDateString('en-IN'),
-      dateKey: now.toISOString().slice(0, 10),
-      createdAt: now.toLocaleString('en-IN'),
-      createdAtIso: now.toISOString(),
-      updatedAt: now.toISOString(),
+      dateOnly: now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+      dateKey: getIstDateKey(now),
+      createdAt: now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+      createdAtIso: nowIso,
+      updatedAt: nowIso,
       syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
     });
     setNewExpense({ title: '', amount: '', category: 'Shop Kharcha' });
@@ -1231,31 +1440,55 @@ if (pubData.success) {
     const text = await file.text();
     try {
       const data = JSON.parse(text);
-      if (data.products) { await db.products.clear(); await db.products.bulkPut(data.products); }
-      if (data.invoices) { await db.invoices.clear(); await db.invoices.bulkPut(data.invoices); }
-      if (data.khata) { await db.khata.clear(); await db.khata.bulkPut(data.khata); }
-      if (data.repairs) { await db.repairs.clear(); await db.repairs.bulkPut(data.repairs); }
-      if (data.expenses) { await db.expenses.clear(); await db.expenses.bulkPut(data.expenses); }
-      if (data.rawMaterials) { await db.rawMaterials.clear(); await db.rawMaterials.bulkPut(data.rawMaterials); }
-      if (data.qrs) { await db.qrs.clear(); await db.qrs.bulkPut(data.qrs); }
-      if (data.orders) { await db.orders.clear(); await db.orders.bulkPut(data.orders); }
-      if (data.customers) { await db.customers.clear(); await db.customers.bulkPut(data.customers); }
-      if (data.coupons) { await db.coupons.clear(); await db.coupons.bulkPut(data.coupons); }
-      if (data.walletTopups) { await db.walletTopups.clear(); await db.walletTopups.bulkPut(data.walletTopups); }
-      if (data.stockMovements) { await db.stockMovements.clear(); await db.stockMovements.bulkPut(data.stockMovements); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('Invalid backup structure');
+      }
+      const restorePairs = [
+        ['products', db.products],
+        ['invoices', db.invoices],
+        ['khata', db.khata],
+        ['repairs', db.repairs],
+        ['expenses', db.expenses],
+        ['rawMaterials', db.rawMaterials],
+        ['qrs', db.qrs],
+        ['orders', db.orders],
+        ['customers', db.customers],
+        ['coupons', db.coupons],
+        ['reviewRequests', db.reviewRequests],
+        ['redeemRequests', db.redeemRequests],
+        ['walletTopups', db.walletTopups],
+        ['stockMovements', db.stockMovements],
+        ['khataTransactions', db.khataTransactions],
+        ['auditLogs', db.auditLogs],
+        ['repairPayments', db.repairPayments]
+      ];
+      const hasAnyTable = restorePairs.some(([key]) => Array.isArray(data[key]));
+      if (!hasAnyTable) throw new Error('Backup contains no recognized shop tables');
+
+      await db.transaction('rw', restorePairs.map(([, t]) => t), async () => {
+        for (const [key, table] of restorePairs) {
+          if (Array.isArray(data[key])) {
+            await table.clear();
+            if (data[key].length > 0) await table.bulkPut(data[key]);
+          }
+        }
+      });
       await refreshAllData();
-      scheduleAutoSync();
-      alert('✅ Full Shop Database Restored Successfully!');
-    } catch {
-      alert('Invalid backup file.');
+      await replaceCloudWithLocalData();
+      alert('✅ Full Shop Database Restored & Synced Successfully!');
+    } catch (err) {
+      alert(`Invalid backup file: ${err.message}`);
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleClearTestBillsOnly = async () => {
-    if (!confirm('Clear all test Bills, Udhaar Khata, Repairs, and Expenses while keeping your Products and UPI QRs?')) return;
+    if (!confirm('Clear all test Bills, Udhaar Khata, Repairs, and Expenses across local & cloud while keeping your Products and UPI QRs?')) return;
     await clearTestTransactionsOnly();
     await refreshAllData();
-    alert('✅ Test transactions cleared!');
+    await replaceCloudWithLocalData();
+    alert('✅ Test transactions cleared across local and cloud!');
   };
 
   const handleWipeEverythingForHandover = async () => {
@@ -1284,10 +1517,12 @@ if (pubData.success) {
     const arrivalStamp = newProd.isLegacyStock
       ? 'Existing / Old Stock (Date Unknown)'
       : newProd.arrivalDate
-      ? new Date(newProd.arrivalDate).toLocaleString('en-IN')
-      : new Date().toLocaleString('en-IN');
+      ? new Date(newProd.arrivalDate).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+      : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
 
-    const newId = await db.products.add({
+    const newId = generateId();
+    await db.products.add({
+      id: newId,
       name: newProd.name,
       hi: newProd.hi || newProd.name,
       ur: newProd.ur || newProd.name,
@@ -1303,13 +1538,15 @@ if (pubData.success) {
       isLegacyStock: newProd.isLegacyStock,
       arrivalDate: arrivalStamp,
       itemType: 'FINISHED_GOOD',
-      image: newProd.image || 'https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=600&q=80',
+      image: newProd.image || '/product-placeholder.svg',
       images: newProd.images?.length ? newProd.images : [],
+      isDeleted: false,
       updatedAt: nowIso,
       syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
     });
 
     await db.stockMovements.add({
+      id: generateId(),
       productId: newId,
       productName: newProd.name,
       type: 'RESTOCK',
@@ -1318,6 +1555,7 @@ if (pubData.success) {
       newStock: Number(newProd.stock) || 0,
       referenceId: 'New Product Added',
       createdAt: nowIso,
+      updatedAt: nowIso,
       syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
     });
 
@@ -1333,7 +1571,12 @@ if (pubData.success) {
   const handleAddQr = async (e) => {
     e.preventDefault();
     if (!newQr.name || (!newQr.upiId && !newQr.customQrImage)) return alert('Enter Name and UPI ID!');
-    await db.qrs.add({ ...newQr, updatedAt: new Date().toISOString() });
+    await db.qrs.add({
+      id: generateId(),
+      ...newQr,
+      isDeleted: false,
+      updatedAt: new Date().toISOString()
+    });
     setNewQr({ name: '', upiId: '', customQrImage: '' });
     await refreshAllData();
     scheduleAutoSync();
@@ -1342,26 +1585,32 @@ if (pubData.success) {
   const handleAddRepair = async (e) => {
     e.preventDefault();
     if (!newRepair.customerName || !newRepair.itemName) return alert('Enter Customer & Repair Item!');
-    const tokenNo = `REP-${Math.floor(100 + Math.random() * 900)}`;
+    const cleanPhone = newRepair.customerPhone.replace(/\D/g, '').slice(-10);
+    const istShort = getIstDateKey().slice(2).replace(/-/g, '');
+    const tokenNo = `REP-${istShort}-${Math.floor(100 + Math.random() * 900)}`;
     const now = new Date().toISOString();
     const advancePaid = Number(newRepair.advancePaid) || 0;
     await db.transaction('rw', db.repairs, db.repairPayments, async () => {
       await db.repairs.add({
         ...newRepair,
+        customerPhone: cleanPhone || newRepair.customerPhone.trim(),
         tokenNo,
         estimatedCost: Number(newRepair.estimatedCost) || 0,
         advancePaid,
         status: 'Received',
-        createdAt: new Date().toLocaleString('en-IN'),
+        createdAt: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+        isDeleted: false,
         updatedAt: now,
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
       if (advancePaid > 0) {
         await db.repairPayments.add({
+          id: generateId(),
           tokenNo,
           type: 'ADVANCE',
           amount: advancePaid,
           createdAt: now,
+          updatedAt: now,
           syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
         });
       }
@@ -1407,7 +1656,10 @@ if (pubData.success) {
       <header className="app-header sticky top-0 z-40 backdrop-blur-md bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shadow-sm">
         <div className="app-header-inner max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div
-            onClick={() => { setIsAdmin(false); setPublicSection('store'); }}
+            onClick={() => {
+              if (isAdmin) setAdminTab('dashboard');
+              else setPublicSection('store');
+            }}
             className="brand-lockup flex items-center gap-3 cursor-pointer min-w-0 max-w-full"
           >
             <img
@@ -1530,7 +1782,7 @@ if (pubData.success) {
       </header>
 
       {/* ==================== MAIN BODY ==================== */}
-      <main className="max-w-7xl w-full mx-auto px-4 py-5 flex-1 space-y-6">
+      <main className={`max-w-7xl w-full mx-auto px-4 py-5 flex-1 space-y-6 ${!isAdmin ? 'pb-24 lg:pb-8' : 'pb-8'}`}>
 
         {/* ==================== VIEW 1: PUBLIC CUSTOMER WEBSITE ==================== */}
         {!isAdmin && (
@@ -1639,6 +1891,7 @@ if (pubData.success) {
                     const { price, mrp, discountPct } = getPricingMeta(prod);
                     const inCartItem = publicCart.find((i) => i.id === prod.id);
                     const isWish = wishlistIds.includes(prod.id);
+                    const isOutOfStock = prod.available === false || (typeof prod.stock === 'number' && prod.stock <= 0);
                     return (
                       <div
                         key={prod.id}
@@ -1651,16 +1904,22 @@ if (pubData.success) {
                               isWish ? 'bg-rose-500 text-white' : 'bg-black/45 text-white hover:bg-rose-500'
                             }`}
                             title={isWish ? 'Remove from Wishlist' : 'Add to Wishlist'}
+                            aria-label={isWish ? 'Remove from Wishlist' : 'Add to Wishlist'}
                           >
                             <Heart className={`w-3.5 h-3.5 ${isWish ? 'fill-white' : ''}`} />
                           </button>
 
                           <div className="cursor-pointer" onClick={() => setSelectedProduct(prod)}>
                             <div className="catalog-card-media relative h-44 w-full bg-slate-100 dark:bg-slate-900 overflow-hidden">
-                              <img src={prod.image} alt={prod.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                              <img src={prod.image || '/product-placeholder.svg'} alt={prod.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
                               {discountPct > 0 && (
                                 <span className="absolute top-2.5 left-2.5 text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white shadow">
                                   {discountPct}% OFF
+                                </span>
+                              )}
+                              {isOutOfStock && (
+                                <span className="absolute bottom-2 left-2 text-[10px] font-black px-2 py-0.5 rounded bg-rose-700/95 text-white">
+                                  Out of Stock
                                 </span>
                               )}
                               <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950/90 text-emerald-300">
@@ -1686,26 +1945,34 @@ if (pubData.success) {
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 ml-auto">
-                            {inCartItem ? (
-                              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-emerald-500 rounded-xl px-1.5 py-1">
-                                <button onClick={() => updatePublicCartQty(prod.id, -1)} className="p-1 text-red-500 cursor-pointer"><Minus className="w-3 h-3" /></button>
-                                <span className="text-xs font-black px-1 text-emerald-500">{inCartItem.qty}</span>
-                                <button onClick={() => updatePublicCartQty(prod.id, 1)} className="p-1 text-emerald-500 cursor-pointer"><Plus className="w-3 h-3" /></button>
-                              </div>
+                            {isOutOfStock ? (
+                              <span className="text-[11px] font-bold text-rose-400 px-2.5 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/20">
+                                Out of Stock
+                              </span>
                             ) : (
-                              <button
-                                onClick={() => addToPublicCart(prod)}
-                                className="bg-slate-100 dark:bg-slate-700 hover:bg-emerald-500/20 text-xs font-bold px-2.5 py-2 rounded-xl cursor-pointer"
-                              >
-                                + Cart
-                              </button>
+                              <>
+                                {inCartItem ? (
+                                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-emerald-500 rounded-xl px-1.5 py-1">
+                                    <button onClick={() => updatePublicCartQty(prod.id, -1)} aria-label="Decrease quantity" className="p-1 text-red-500 cursor-pointer"><Minus className="w-3 h-3" /></button>
+                                    <span className="text-xs font-black px-1 text-emerald-500">{inCartItem.qty}</span>
+                                    <button onClick={() => updatePublicCartQty(prod.id, 1)} aria-label="Increase quantity" className="p-1 text-emerald-500 cursor-pointer"><Plus className="w-3 h-3" /></button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    onClick={() => addToPublicCart(prod)}
+                                    className="bg-slate-100 dark:bg-slate-700 hover:bg-emerald-500/20 text-xs font-bold px-2.5 py-2 rounded-xl cursor-pointer"
+                                  >
+                                    + Cart
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => handlePublicBuyNow(prod)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow cursor-pointer"
+                                >
+                                  Buy Now
+                                </button>
+                              </>
                             )}
-                            <button
-                              onClick={() => handlePublicBuyNow(prod)}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow cursor-pointer"
-                            >
-                              Buy Now
-                            </button>
                           </div>
                         </div>
                       </div>
@@ -1718,68 +1985,107 @@ if (pubData.success) {
             {/* PUBLIC SUB-VIEW B: TRACK ONLINE ORDER, REPAIR OR BILL */}
             {publicSection === 'track' && (
               <div className="store-panel max-w-3xl mx-auto bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-5 animate-fade-in">
-                <h2 className="text-xl font-black">Track Your Online Order, Repair Status or Bill</h2>
-                <input
-                  type="text"
-                  value={publicTrackQuery}
-                  onChange={(e) => setPublicTrackQuery(e.target.value)}
-                  placeholder="Enter Mobile Number, Order No (ORD-...) or Repair Token (REP-...)..."
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-600 outline-none text-sm"
-                />
-                {publicTrackQuery.trim().length >= 3 && (
-                  <div className="space-y-4">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-cyan-500">Online Orders</h3>
-                    {orders
-                      .filter(o => o.customerPhone?.includes(publicTrackQuery.trim()) || o.orderNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
-                      .map(ord => {
-                        const stepIdx = orderSteps.indexOf(ord.status || 'NEW');
-                        return (
-                          <div key={ord.id || ord.orderNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
-                            <div className="flex justify-between items-center">
-                              <span className="font-black text-emerald-500 text-sm">{ord.orderNo}</span>
-                              <span className="font-black">₹{ord.total}</span>
-                            </div>
-                            <p className="text-slate-400">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
-                            <div className="grid grid-cols-4 gap-1.5 pt-1">
-                              {orderSteps.map((st, idx) => (
-                                <div key={st} className="text-center">
-                                  <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                                  <span className={`text-[10px] font-bold ${idx <= stepIdx ? 'text-emerald-400' : 'text-slate-500'}`}>{st}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                    <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Repair Tickets</h3>
-                    {repairs
-                      .filter(r => r.customerPhone?.includes(publicTrackQuery.trim()) || r.tokenNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
-                      .map(r => (
-                        <div key={r.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
-                          <div>
-                            <span className="font-black text-emerald-500">{r.tokenNo}</span> — <b>{r.customerName}</b>
-                            <p className="text-slate-400">{r.itemName}</p>
-                          </div>
-                          <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">{r.status}</span>
-                        </div>
-                      ))}
-
-                    <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Purchase Bills</h3>
-                    {invoices
-                      .filter(inv => inv.customerPhone?.includes(publicTrackQuery.trim()) || inv.invoiceNo?.toLowerCase().includes(publicTrackQuery.trim().toLowerCase()))
-                      .map(inv => (
-                        <div key={inv.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
-                          <div>
-                            <span className="font-black text-emerald-500">{inv.invoiceNo}</span> — {inv.createdAt}
-                          </div>
-                          <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold cursor-pointer">
-                            📥 PDF
-                          </button>
-                        </div>
-                      ))}
-                  </div>
+                <div>
+                  <h2 className="text-xl font-black">Track Your Online Order, Repair Status or Bill</h2>
+                  <p className="text-xs text-slate-400 mt-1">Works across any device — enter your 10-digit mobile number or full reference (ORD-..., REP-..., MEG-...)</p>
+                </div>
+                <form onSubmit={handleTrackLookup} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={publicTrackQuery}
+                    onChange={(e) => { setPublicTrackQuery(e.target.value); setTrackNotice(''); }}
+                    placeholder="10-Digit Mobile Number or ORD-... / REP-... / MEG-..."
+                    className="flex-1 min-w-[220px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-700/80 border-2 border-slate-200 dark:border-slate-600 outline-none text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={trackLoading}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-5 py-3 rounded-2xl text-xs cursor-pointer"
+                  >
+                    {trackLoading ? 'Checking Cloud...' : 'Track Now'}
+                  </button>
+                </form>
+                {trackNotice && (
+                  <p className="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3.5 py-2.5">
+                    {trackNotice}
+                  </p>
                 )}
+                {publicTrackQuery.trim().length >= 6 && (() => {
+                  const rawQ = publicTrackQuery.trim().toLowerCase();
+                  const phoneQ = publicTrackQuery.replace(/\D/g, '').slice(-10);
+                  const matchedOrders = orders.filter((o) =>
+                    (phoneQ.length === 10 && String(o.customerPhone || '').replace(/\D/g, '').slice(-10) === phoneQ) ||
+                    o.orderNo?.toLowerCase() === rawQ
+                  );
+                  const matchedRepairs = repairs.filter((r) =>
+                    (phoneQ.length === 10 && String(r.customerPhone || '').replace(/\D/g, '').slice(-10) === phoneQ) ||
+                    r.tokenNo?.toLowerCase() === rawQ
+                  );
+                  const matchedInvoices = invoices.filter((inv) =>
+                    (phoneQ.length === 10 && String(inv.customerPhone || '').replace(/\D/g, '').slice(-10) === phoneQ) ||
+                    inv.invoiceNo?.toLowerCase() === rawQ
+                  );
+                  return (
+                    <div className="space-y-4">
+                      {matchedOrders.length > 0 && (
+                        <>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-cyan-500">Online Orders</h3>
+                          {matchedOrders.map((ord) => {
+                            const stepIdx = orderSteps.indexOf(ord.status || 'NEW');
+                            return (
+                              <div key={ord.id || ord.orderNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+                                <div className="flex justify-between items-center">
+                                  <span className="font-black text-emerald-500 text-sm">{ord.orderNo}</span>
+                                  <span className="font-black">₹{ord.total}</span>
+                                </div>
+                                <p className="text-slate-400">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
+                                <div className="grid grid-cols-4 gap-1.5 pt-1">
+                                  {orderSteps.map((st, idx) => (
+                                    <div key={st} className="text-center">
+                                      <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
+                                      <span className={`text-[10px] font-bold ${idx <= stepIdx ? 'text-emerald-400' : 'text-slate-500'}`}>{st}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </>
+                      )}
+
+                      {matchedRepairs.length > 0 && (
+                        <>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Repair Tickets</h3>
+                          {matchedRepairs.map((r) => (
+                            <div key={r.id || r.tokenNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
+                              <div>
+                                <span className="font-black text-emerald-500">{r.tokenNo}</span> — <b>{r.customerName}</b>
+                                <p className="text-slate-400">{r.itemName}</p>
+                              </div>
+                              <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">{r.status}</span>
+                            </div>
+                          ))}
+                        </>
+                      )}
+
+                      {matchedInvoices.length > 0 && (
+                        <>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Purchase Bills</h3>
+                          {matchedInvoices.map((inv) => (
+                            <div key={inv.id || inv.invoiceNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
+                              <div>
+                                <span className="font-black text-emerald-500">{inv.invoiceNo}</span> — {inv.createdAt}
+                              </div>
+                              <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold cursor-pointer">
+                                📥 PDF
+                              </button>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -1838,6 +2144,28 @@ if (pubData.success) {
                   </button>
                 </div>
               </div>
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className={`px-2.5 py-1 rounded-full font-bold flex items-center gap-1.5 ${
+                  syncStatusInfo.state === 'synced'
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : syncStatusInfo.state === 'error'
+                    ? 'bg-rose-500/15 text-rose-400'
+                    : syncStatusInfo.state === 'offline'
+                    ? 'bg-amber-500/15 text-amber-400'
+                    : 'bg-cyan-500/15 text-cyan-400'
+                }`}>
+                  <RefreshCw className={`w-3 h-3 ${syncingCloud ? 'animate-spin' : ''}`} />
+                  {syncStatusInfo.state === 'synced'
+                    ? `Cloud Synced ${syncStatusInfo.syncedAt ? new Date(syncStatusInfo.syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''}`
+                    : syncStatusInfo.state === 'error'
+                    ? 'Sync Error (Tap Sync)'
+                    : syncStatusInfo.state === 'offline'
+                    ? 'Offline (Local Only)'
+                    : syncStatusInfo.state === 'syncing'
+                    ? 'Syncing Cloud...'
+                    : isOnline ? 'Online · Ready' : 'Offline'}
+                </span>
+              </div>
 
               <div className="admin-nav-items">
                 {[
@@ -1889,6 +2217,19 @@ if (pubData.success) {
 
             {/* RIGHT MAIN CONTENT WRAPPER */}
             <div className="admin-main-content space-y-5 min-w-0">
+
+              {dbSchemaStatus && !dbSchemaStatus.ready && (
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/40 text-xs space-y-1.5">
+                  <p className="font-black text-rose-400 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Supabase Schema Incomplete ({dbSchemaStatus.missingTables?.length || 0} table(s) missing on {dbSchemaStatus.host || 'Supabase'})
+                  </p>
+                  <p className="text-slate-300">
+                    Missing: <span className="font-mono text-rose-300">{dbSchemaStatus.missingTables?.join(', ')}</span>.
+                    Run <code className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">supabase/schema.sql</code> in Supabase SQL Editor so multi-device cloud sync works for all 17 tables.
+                  </p>
+                </div>
+              )}
 
               {/* Admin Search Bar */}
               {(adminTab === 'pos' || adminTab === 'stock') && (
@@ -1948,22 +2289,33 @@ if (pubData.success) {
               {adminTab === 'pos' && (
                 <div className="pos-workspace grid grid-cols-1 xl:grid-cols-12 gap-5 animate-fade-in">
                   <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[75vh] overflow-y-auto pr-1">
-                    {filteredProducts.map((prod) => (
-                      <div key={prod.id} className="admin-product-card bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between">
-                        <div className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" onClick={() => addToCart(prod)}>
-                          <img src={prod.image} alt={prod.name} className="w-14 h-14 rounded-xl object-cover shrink-0" />
-                          <div className="min-w-0">
-                            <h4 className="font-bold text-xs sm:text-sm truncate">{getProductName(prod)}</h4>
-                            <p className="text-[11px] text-slate-400">Stock: <b className="text-emerald-500">{prod.stock}</b></p>
-                            {showSecretCost && <p className="text-[10px] text-amber-500 font-bold">Cost: ₹{prod.costPrice} | Min: ₹{prod.minPrice}</p>}
+                    {filteredProducts.map((prod) => {
+                      const outOfStock = (Number(prod.stock) || 0) <= 0;
+                      return (
+                        <div key={prod.id} className={`admin-product-card bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between ${outOfStock ? 'opacity-60' : ''}`}>
+                          <div className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" onClick={() => !outOfStock && addToCart(prod)}>
+                            <img src={prod.image || '/product-placeholder.svg'} alt={prod.name} className="w-14 h-14 rounded-xl object-cover shrink-0" />
+                            <div className="min-w-0">
+                              <h4 className="font-bold text-xs sm:text-sm truncate">{getProductName(prod)}</h4>
+                              <p className="text-[11px] text-slate-400">
+                                Stock: <b className={outOfStock ? 'text-rose-500' : 'text-emerald-500'}>{prod.stock}</b>
+                              </p>
+                              {showSecretCost && <p className="text-[10px] text-amber-500 font-bold">Cost: ₹{prod.costPrice} | Min: ₹{prod.minPrice}</p>}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-base font-black text-cyan-400 block">₹{prod.displayPrice}</span>
+                            <button
+                              disabled={outOfStock}
+                              onClick={() => addToCart(prod)}
+                              className="bg-emerald-600 disabled:bg-slate-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg mt-1 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              {outOfStock ? 'Empty' : '+ Bill'}
+                            </button>
                           </div>
                         </div>
-                        <div className="text-right">
-                          <span className="text-base font-black text-cyan-400 block">₹{prod.displayPrice}</span>
-                          <button onClick={() => addToCart(prod)} className="bg-emerald-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg mt-1 cursor-pointer">+ Bill</button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Right 5 Cols: 2-Step Cash Memo Panel */}
@@ -1992,25 +2344,32 @@ if (pubData.success) {
                             <p className="text-xs text-slate-400 text-center py-8 border border-dashed border-slate-600 rounded-xl">
                               Tap products on the left to add them to the bill.
                             </p>
-                          ) : cart.map((item) => (
-                            <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 text-xs space-y-1.5">
-                              <div className="flex justify-between">
-                                <span className="font-bold">{item.name}</span>
-                                <button onClick={() => removeFromCart(item.id)} className="text-red-400 cursor-pointer">✕</button>
-                              </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1">
-                                  <span className="text-slate-400">Qty:</span>
-                                  <input type="number" min="1" value={item.qty} onChange={(e) => updateCartItem(item.id, 'qty', e.target.value)} className="w-12 px-1.5 py-1 rounded bg-white dark:bg-slate-800 font-bold" />
+                          ) : cart.map((item) => {
+                            const belowMin = item.minPrice && item.negotiatedPrice < item.minPrice;
+                            return (
+                              <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 text-xs space-y-1.5">
+                                <div className="flex justify-between">
+                                  <span className="font-bold">{item.name}</span>
+                                  <button onClick={() => removeFromCart(item.id)} className="text-red-400 cursor-pointer">✕</button>
                                 </div>
-                                <div className="flex items-center gap-1">
-                                  <span className="text-slate-400">Rate ₹:</span>
-                                  <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className="w-20 px-1.5 py-1 rounded bg-white dark:bg-slate-800 border border-emerald-500 font-bold text-emerald-400" />
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1">
+                                    <button type="button" onClick={() => updateCartItem(item.id, 'qty', Math.max(1, item.qty - 1))} className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-black cursor-pointer">−</button>
+                                    <input type="number" min="1" value={item.qty} onChange={(e) => updateCartItem(item.id, 'qty', e.target.value)} className="w-11 px-1.5 py-1 rounded bg-white dark:bg-slate-800 font-bold text-center" />
+                                    <button type="button" onClick={() => updateCartItem(item.id, 'qty', item.qty + 1)} className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-black cursor-pointer">+</button>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-slate-400">Rate ₹:</span>
+                                    <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className={`w-20 px-1.5 py-1 rounded bg-white dark:bg-slate-800 border font-bold ${belowMin ? 'border-amber-500 text-amber-400' : 'border-emerald-500 text-emerald-400'}`} />
+                                  </div>
+                                  <span className="font-black">₹{item.qty * item.negotiatedPrice}</span>
                                 </div>
-                                <span className="font-black">₹{item.qty * item.negotiatedPrice}</span>
+                                {showSecretCost && belowMin && (
+                                  <p className="text-[10px] text-amber-400 font-bold">⚠ Below Min Price (₹{item.minPrice})</p>
+                                )}
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
 
                         <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-700">
@@ -2057,7 +2416,16 @@ if (pubData.success) {
                         <div className="grid grid-cols-3 gap-1.5 text-xs">
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Method</label>
-                            <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold">
+                            <select
+                              value={paymentMode}
+                              onChange={(e) => {
+                                const nextMode = e.target.value;
+                                setPaymentMode(nextMode);
+                                if (nextMode === 'UDHAAR') setPaidAmountInput('0');
+                                else if (nextMode !== 'SPLIT') setPaidAmountInput('');
+                              }}
+                              className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold"
+                            >
                               <option value="UPI">UPI QR</option>
                               <option value="CASH">Pay at Shop (Cash)</option>
                               <option value="SPLIT">Split Cash + UPI</option>
@@ -2066,7 +2434,18 @@ if (pubData.success) {
                           </div>
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Paid Now (₹)</label>
-                            <input type="number" placeholder={String(finalPayable)} value={paidAmountInput} onChange={(e) => setPaidAmountInput(e.target.value)} className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold text-emerald-400" />
+                            {paymentMode === 'SPLIT' ? (
+                              <div className="px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-black text-emerald-400">₹{paidAmount}</div>
+                            ) : (
+                              <input
+                                type="number"
+                                disabled={paymentMode === 'UDHAAR'}
+                                placeholder={String(finalPayable)}
+                                value={paymentMode === 'UDHAAR' ? '0' : paidAmountInput}
+                                onChange={(e) => setPaidAmountInput(e.target.value)}
+                                className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold text-emerald-400 disabled:opacity-60"
+                              />
+                            )}
                           </div>
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Udhaar Due</label>
@@ -2076,13 +2455,26 @@ if (pubData.success) {
                           </div>
                         </div>
 
+                        {paymentMode === 'SPLIT' && (
+                          <div className="grid grid-cols-2 gap-2 text-xs p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-700">
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Cash Paid (₹)</label>
+                              <input type="number" min="0" placeholder="0" value={cashPaidInput} onChange={(e) => setCashPaidInput(e.target.value)} className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 font-bold" />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">UPI Paid (₹)</label>
+                              <input type="number" min="0" placeholder="0" value={upiPaidInput} onChange={(e) => setUpiPaidInput(e.target.value)} className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 font-bold text-cyan-400" />
+                            </div>
+                          </div>
+                        )}
+
                         {/* Live UPI QR Preview when UPI or SPLIT is selected */}
                         {(paymentMode === 'UPI' || paymentMode === 'SPLIT') && (
                           <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-700 space-y-2">
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <span className="text-[10px] font-bold uppercase text-slate-400">Select Shopkeeper QR:</span>
                               <select value={selectedQrId} onChange={(e) => setSelectedQrId(Number(e.target.value))} className="bg-slate-800 rounded px-2 py-1 text-xs font-bold">
-                                {qrs.map(q => <option key={q.id} value={q.id}>{q.name}</option>)}
+                                {(qrs.length > 0 ? qrs : [activeQr]).map(q => <option key={q.id || 'default'} value={q.id || 1}>{q.name}</option>)}
                               </select>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded-lg">
@@ -2173,13 +2565,15 @@ if (pubData.success) {
 
                     <div className="lg:col-span-7 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
                       <h3 className="font-black text-base">Active Coupons</h3>
-                      {coupons.map((c) => (
+                      {coupons.length === 0 ? (
+                        <p className="text-xs text-slate-400">No active coupons.</p>
+                      ) : coupons.map((c) => (
                         <div key={c.code} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                           <div>
                             <span className="font-black text-emerald-500 text-sm">{c.code}</span>
                             <p className="text-slate-400">{c.type === 'PERCENT' ? `${c.value}% OFF` : `₹${c.value} FLAT OFF`} · Min Order ₹{c.minOrder}</p>
                           </div>
-                          <button onClick={async () => { await db.coupons.delete(c.id); await refreshAllData(); scheduleAutoSync(); }} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                          <button onClick={async () => { await softDeleteRecord(db.coupons, c.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete coupon ${c.code}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       ))}
                     </div>
@@ -2287,10 +2681,10 @@ if (pubData.success) {
                       return (
                         <div key={p.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
-                            <img src={p.image} alt={p.name} className="w-14 h-14 rounded-xl object-cover border" />
+                            <img src={p.image || '/product-placeholder.svg'} alt={p.name} className="w-14 h-14 rounded-xl object-cover border" />
                             <div>
                               <h4 className="font-bold text-sm">{p.name}</h4>
-                              <p className="text-[11px] text-slate-400">Arrival: <span className="text-emerald-400 font-semibold">{p.arrivalDate}</span></p>
+                              <p className="text-[11px] text-slate-400">Arrival: <span className="text-emerald-400 font-semibold">{p.arrivalDate || 'Shop Stock'}</span></p>
                               <p className="text-xs text-slate-400">
                                 Sell: <b className="text-emerald-400">₹{price}</b> · MRP: <span className="line-through">₹{mrp}</span> ({discountPct}% off)
                               </p>
@@ -2302,12 +2696,12 @@ if (pubData.success) {
                               <span className="font-bold">Stock: {p.stock}</span>
                               <button onClick={() => handleQuickStockAdjust(p, 1)} className="px-2 font-black text-emerald-500 cursor-pointer">+</button>
                             </div>
-                            <button onClick={() => handleEditProductPrice(p)} className="bg-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer">✏️ Price/MRP</button>
+                            <button onClick={() => setEditingProduct({ ...p })} className="bg-slate-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer">✏️ Edit</button>
                             <label className="cursor-pointer bg-emerald-600/10 text-emerald-500 border border-emerald-500/30 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
                               <Upload className="w-3.5 h-3.5" /> + Photos
                               <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => handleUpdateProductImage(p.id, e)} />
                             </label>
-                            <button onClick={() => handleDeleteSingleProduct(p)} className="p-1.5 rounded-xl bg-red-500/10 text-red-500 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                            <button onClick={() => handleDeleteSingleProduct(p)} aria-label={`Delete ${p.name}`} className="p-1.5 rounded-xl bg-red-500/10 text-red-500 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </div>
                       );
@@ -2319,13 +2713,24 @@ if (pubData.success) {
               {/* TAB: ONLINE ORDERS */}
               {adminTab === 'orders' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <h3 className="font-black text-lg">🛍️ Online Customer Orders</h3>
-                  {orders.map((order) => (
+                  <h3 className="font-black text-lg">🛍️ Online Customer Orders ({orders.length})</h3>
+                  {orders.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-6 text-center">No online customer orders yet.</p>
+                  ) : orders.map((order) => (
                     <div key={order.id || order.orderNo} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between gap-3 text-xs">
-                      <div>
+                      <div className="space-y-1 max-w-xl">
                         <p className="font-black text-emerald-500">{order.orderNo}</p>
                         <p className="font-bold">{order.customerName} ({order.customerPhone})</p>
-                        <p className="text-slate-400">Payment: <b>{order.paymentMethod || 'UPI_ONLINE'}</b> {order.paymentUtr ? `· UTR: ${order.paymentUtr}` : ''}</p>
+                        {order.address && <p className="text-slate-300">Address: {order.address}</p>}
+                        {Array.isArray(order.items) && order.items.length > 0 && (
+                          <p className="text-slate-300">
+                            Items: {order.items.map((i) => `${i.qty}× ${i.name} (₹${i.displayPrice})`).join(', ')}
+                          </p>
+                        )}
+                        <p className="text-slate-400">
+                          Payment: <b>{order.paymentMethod || 'UPI_ONLINE'}</b> {order.paymentUtr ? `· UTR: ${order.paymentUtr}` : ''}
+                          {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+                        </p>
                         {order.couponCode && <p className="text-emerald-400">Coupon {order.couponCode}: -₹{order.couponDiscount}</p>}
                         {order.walletUsed > 0 && <p className="text-amber-400">Wallet Used: -₹{order.walletUsed}</p>}
                       </div>
@@ -2355,8 +2760,10 @@ if (pubData.success) {
               {/* TAB: KHATA */}
               {adminTab === 'khata' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <h3 className="font-black text-lg">📒 Udhaar Khata (Pending: ₹{totalMarketUdhaarPending})</h3>
-                  {khataList.map((k) => (
+                  <h3 className="font-black text-lg">📒 Udhaar Khata (Pending: ₹{totalMarketUdhaarPending.toLocaleString('en-IN')})</h3>
+                  {khataList.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-6 text-center">No pending Udhaar dues right now.</p>
+                  ) : khataList.map((k) => (
                     <div key={k.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                       <span><b>{k.customerName}</b> ({k.customerPhone})</span>
                       <div className="flex items-center gap-2">
@@ -2371,37 +2778,100 @@ if (pubData.success) {
               {/* TAB: HISAAB, WARRANTY, RAW, QRS, REPAIRS, BACKUP */}
               {adminTab === 'hisaab' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
-                  <h3 className="font-black text-base">Daily Galla: Cash ₹{netCashInGalla} | UPI ₹{todayUpiCollected} | Kharcha ₹{todayTotalExpenses}</h3>
-                  <form onSubmit={handleAddExpense} className="flex gap-2">
-                    <input placeholder="Expense Detail" value={newExpense.title} onChange={(e) => setNewExpense({ ...newExpense, title: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <input type="number" placeholder="₹" value={newExpense.amount} onChange={(e) => setNewExpense({ ...newExpense, amount: e.target.value })} className="w-24 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <button type="submit" className="bg-orange-500 text-white font-bold px-4 rounded-xl text-xs cursor-pointer">+ Add</button>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today Sales</span><b className="text-base text-cyan-400">₹{todayTotalSales.toLocaleString('en-IN')}</b></div>
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Net Cash in Galla</span><b className="text-base text-emerald-400">₹{netCashInGalla.toLocaleString('en-IN')}</b></div>
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today UPI</span><b className="text-base text-blue-400">₹{todayUpiCollected.toLocaleString('en-IN')}</b></div>
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today Kharcha</span><b className="text-base text-orange-400">₹{todayTotalExpenses.toLocaleString('en-IN')}</b></div>
+                  </div>
+                  <form onSubmit={handleAddExpense} className="flex flex-wrap gap-2">
+                    <input placeholder="Expense Detail" value={newExpense.title} onChange={(e) => setNewExpense({ ...newExpense, title: e.target.value })} className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <select value={newExpense.category} onChange={(e) => setNewExpense({ ...newExpense, category: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold">
+                      <option value="Shop Kharcha">Shop Kharcha</option>
+                      <option value="Chai / Snacks">Chai / Snacks</option>
+                      <option value="Transport / Freight">Transport / Freight</option>
+                      <option value="Electricity / Rent">Electricity / Rent</option>
+                      <option value="Supplier Payment">Supplier Payment</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    <input type="number" placeholder="₹" value={newExpense.amount} onChange={(e) => setNewExpense({ ...newExpense, amount: e.target.value })} className="w-24 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <button type="submit" className="bg-orange-500 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">+ Add Expense</button>
                   </form>
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {expenses.length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-6">No expenses recorded yet.</p>
+                    ) : expenses.map((exp) => (
+                      <div key={exp.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
+                        <div>
+                          <span className="font-bold">{exp.title}</span>
+                          <span className="ml-2 px-2 py-0.5 rounded bg-orange-500/15 text-orange-400 text-[10px] font-bold">{exp.category}</span>
+                          <p className="text-[11px] text-slate-400">{exp.createdAt}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-black text-orange-400">₹{exp.amount}</span>
+                          <button onClick={async () => { await softDeleteRecord(db.expenses, exp.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete expense ${exp.title}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {adminTab === 'warranty' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <input value={warrantySearchPhone} onChange={(e) => setWarrantySearchPhone(e.target.value)} placeholder="Search phone or bill no..." className="w-full px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                  {invoices.filter(i => !warrantySearchPhone || i.customerPhone?.includes(warrantySearchPhone) || i.invoiceNo?.includes(warrantySearchPhone)).map(inv => (
-                    <div key={inv.id} className="p-3 rounded-xl bg-slate-700/40 flex justify-between items-center text-xs">
-                      <span><b>{inv.invoiceNo}</b> · {inv.customerName} ({inv.customerPhone}) · ₹{inv.finalPayable}</span>
-                      <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1 rounded-lg font-bold cursor-pointer">PDF</button>
-                    </div>
-                  ))}
+                  <input value={warrantySearchPhone} onChange={(e) => setWarrantySearchPhone(e.target.value)} placeholder="Search customer name, phone, or bill no..." className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                  {(() => {
+                    const q = warrantySearchPhone.trim().toLowerCase();
+                    const filtered = invoices.filter((i) =>
+                      !q ||
+                      i.customerPhone?.toLowerCase().includes(q) ||
+                      i.invoiceNo?.toLowerCase().includes(q) ||
+                      i.customerName?.toLowerCase().includes(q)
+                    );
+                    if (filtered.length === 0) return <p className="text-xs text-slate-400 text-center py-6">No matching invoices found.</p>;
+                    return filtered.map(inv => (
+                      <div key={inv.id || inv.invoiceNo} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
+                        <div>
+                          <span className="font-bold text-emerald-400">{inv.invoiceNo}</span> · <b>{inv.customerName}</b> ({inv.customerPhone || 'Walk-in'}) · <b>₹{inv.finalPayable}</b>
+                          <p className="text-[11px] text-slate-400">
+                            {inv.createdAt} · {inv.paymentMode} {inv.udhaarAmount > 0 ? `· Due ₹${inv.udhaarAmount}` : '· Paid'}
+                          </p>
+                        </div>
+                        <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">📥 PDF</button>
+                      </div>
+                    ));
+                  })()}
                 </div>
               )}
 
               {adminTab === 'raw' && (
-                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <div className="flex justify-between items-center">
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
                     <h3 className="font-bold text-base">Raw Materials & Dawat Kit Assembler</h3>
                     <button onClick={handleAssembleDawatKit} className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">⚡ Assemble Kit</button>
                   </div>
-                  {rawMaterials.map(rm => (
-                    <div key={rm.id} className="p-3 rounded-xl bg-slate-700/40 flex justify-between text-xs">
-                      <span><b>{rm.name}</b></span>
-                      <span className="font-black text-emerald-400">Stock: {rm.stock}</span>
+                  <form onSubmit={handleAddRawMaterial} className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    <input placeholder="Material Name" value={newRawMaterial.name} onChange={(e) => setNewRawMaterial({ ...newRawMaterial, name: e.target.value })} className="col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input type="number" placeholder="Stock" value={newRawMaterial.stock} onChange={(e) => setNewRawMaterial({ ...newRawMaterial, stock: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input type="number" placeholder="Qty/Kit" value={newRawMaterial.qtyPerKit} onChange={(e) => setNewRawMaterial({ ...newRawMaterial, qtyPerKit: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <button type="submit" className="bg-cyan-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">+ Add Part</button>
+                  </form>
+                  {rawMaterials.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">No raw materials added yet.</p>
+                  ) : rawMaterials.map(rm => (
+                    <div key={rm.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
+                      <div>
+                        <b>{rm.name}</b>
+                        <span className="ml-2 text-slate-400">({rm.qtyPerKit || 1}/kit)</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1 bg-white dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-600">
+                          <button onClick={async () => { await db.rawMaterials.update(rm.id, { stock: Math.max(0, (rm.stock || 0) - 1), updatedAt: new Date().toISOString() }); await refreshAllData(); scheduleAutoSync(); }} className="px-1.5 font-black text-red-400 cursor-pointer">−</button>
+                          <span className="font-black text-emerald-400">Stock: {rm.stock}</span>
+                          <button onClick={async () => { await db.rawMaterials.update(rm.id, { stock: (rm.stock || 0) + 1, updatedAt: new Date().toISOString() }); await refreshAllData(); scheduleAutoSync(); }} className="px-1.5 font-black text-emerald-400 cursor-pointer">+</button>
+                        </div>
+                        <button onClick={async () => { await softDeleteRecord(db.rawMaterials, rm.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete ${rm.name}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2409,15 +2879,35 @@ if (pubData.success) {
 
               {adminTab === 'qrs' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <form onSubmit={handleAddQr} className="flex gap-2">
-                    <input placeholder="Shopkeeper Name" value={newQr.name} onChange={(e) => setNewQr({ ...newQr, name: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <input placeholder="UPI ID" value={newQr.upiId} onChange={(e) => setNewQr({ ...newQr, upiId: e.target.value })} className="flex-1 px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <button type="submit" className="bg-emerald-600 text-white font-bold px-4 rounded-xl text-xs cursor-pointer">+ Add</button>
+                  <form onSubmit={handleAddQr} className="flex flex-wrap gap-2 items-center">
+                    <input placeholder="Shopkeeper Name" value={newQr.name} onChange={(e) => setNewQr({ ...newQr, name: e.target.value })} className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input placeholder="UPI ID (e.g. name@ybl)" value={newQr.upiId} onChange={(e) => setNewQr({ ...newQr, upiId: e.target.value })} className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <label className="cursor-pointer px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold text-cyan-400">
+                      {newQr.customQrImage ? '✓ QR Image' : 'Upload QR (Opt)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const compressed = await compressImageFile(file, 500, 0.72);
+                            setNewQr({ ...newQr, customQrImage: compressed });
+                          }
+                        }}
+                      />
+                    </label>
+                    <button type="submit" className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">+ Add</button>
                   </form>
-                  {qrs.map(q => (
-                    <div key={q.id} className="p-3 rounded-xl bg-slate-700/40 flex justify-between text-xs">
-                      <span><b>{q.name}</b> ({q.upiId})</span>
-                      <button onClick={async () => { await db.qrs.delete(q.id); await refreshAllData(); scheduleAutoSync(); }} className="text-red-400 cursor-pointer">Delete</button>
+                  {qrs.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">No custom QRs configured (using shop default).</p>
+                  ) : qrs.map(q => (
+                    <div key={q.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
+                      <div className="flex items-center gap-3">
+                        {q.customQrImage && <img src={q.customQrImage} alt={q.name} className="w-10 h-10 rounded bg-white p-0.5 object-contain" />}
+                        <span><b>{q.name}</b> ({q.upiId})</span>
+                      </div>
+                      <button onClick={async () => { await softDeleteRecord(db.qrs, q.id); await refreshAllData(); scheduleAutoSync(); }} className="text-red-400 font-bold cursor-pointer">Delete</button>
                     </div>
                   ))}
                 </div>
@@ -2425,18 +2915,45 @@ if (pubData.success) {
 
               {adminTab === 'repairs' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3 animate-fade-in">
-                  <form onSubmit={handleAddRepair} className="grid grid-cols-4 gap-2">
-                    <input placeholder="Name" value={newRepair.customerName} onChange={(e) => setNewRepair({ ...newRepair, customerName: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <input placeholder="Phone" value={newRepair.customerPhone} onChange={(e) => setNewRepair({ ...newRepair, customerPhone: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <input placeholder="Item & Fault" value={newRepair.itemName} onChange={(e) => setNewRepair({ ...newRepair, itemName: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-700 text-xs" />
-                    <button type="submit" className="bg-emerald-600 text-white font-bold rounded-xl text-xs cursor-pointer">+ Ticket</button>
+                  <form onSubmit={handleAddRepair} className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+                    <input placeholder="Customer Name" value={newRepair.customerName} onChange={(e) => setNewRepair({ ...newRepair, customerName: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input placeholder="Mobile" value={newRepair.customerPhone} onChange={(e) => setNewRepair({ ...newRepair, customerPhone: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input placeholder="Item & Fault" value={newRepair.itemName} onChange={(e) => setNewRepair({ ...newRepair, itemName: e.target.value })} className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <input type="number" placeholder="Est. ₹" value={newRepair.estimatedCost} onChange={(e) => setNewRepair({ ...newRepair, estimatedCost: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <button type="submit" className="bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">+ Ticket</button>
                   </form>
-                  {repairs.map(r => (
-                    <div key={r.id} className="p-3 rounded-xl bg-slate-700/40 flex justify-between text-xs">
-                      <span><b>{r.tokenNo}</b> · {r.customerName} · {r.itemName}</span>
-                      <span className="font-bold text-emerald-400">{r.status}</span>
-                    </div>
-                  ))}
+                  {repairs.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">No repair tickets logged yet.</p>
+                  ) : repairs.map(r => {
+                    const est = Number(r.estimatedCost) || 0;
+                    const adv = Number(r.advancePaid) || 0;
+                    return (
+                      <div key={r.id || r.tokenNo} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
+                        <div>
+                          <span className="font-black text-emerald-400">{r.tokenNo}</span> · <b>{r.customerName}</b> ({r.customerPhone || 'No Phone'}) · {r.itemName}
+                          {est > 0 && <p className="text-[11px] text-slate-400">Est: ₹{est} · Advance: ₹{adv} · Due: ₹{Math.max(0, est - adv)}</p>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={r.status || 'Received'}
+                            onChange={async (e) => {
+                              await db.repairs.update(r.id, { status: e.target.value, updatedAt: new Date().toISOString() });
+                              await refreshAllData();
+                              scheduleAutoSync();
+                            }}
+                            className="bg-white dark:bg-slate-800 rounded-lg px-2 py-1 font-bold text-emerald-400"
+                          >
+                            <option value="Received">Received</option>
+                            <option value="Checking">Checking</option>
+                            <option value="Waiting Parts">Waiting Parts</option>
+                            <option value="Ready">Ready</option>
+                            <option value="Delivered">Delivered</option>
+                          </select>
+                          <button onClick={async () => { await softDeleteRecord(db.repairs, r.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete repair ${r.tokenNo}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -2465,8 +2982,110 @@ if (pubData.success) {
         )}
       </main>
 
+      {/* ==================== FOOTER & MOBILE BOTTOM NAV ==================== */}
+      {!isAdmin && (
+        <>
+          <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 py-5 px-4 pb-24 lg:pb-6">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <div>
+                <p className="font-bold text-slate-700 dark:text-slate-200">{SHOP_CONFIG.name} ({SHOP_CONFIG.brand})</p>
+                <p>{SHOP_CONFIG.address}</p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                {SHOP_CONFIG.phones.map((ph) => (
+                  <a key={ph} href={`tel:${ph.replace(/\s+/g, '')}`} className="hover:text-emerald-400 font-semibold">{ph}</a>
+                ))}
+              </div>
+            </div>
+          </footer>
+
+          <nav aria-label="Mobile Navigation" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1 text-[10px] font-bold">
+            <button onClick={() => setPublicSection('store')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'store' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+              <Store className="w-4 h-4" /> Shop
+            </button>
+            <button onClick={() => setPublicSection('track')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'track' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+              <Wrench className="w-4 h-4" /> Track
+            </button>
+            <button onClick={() => setShowPublicCartModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-amber-400 relative">
+              <ShoppingBag className="w-4 h-4" />
+              Cart ({publicCart.reduce((s, i) => s + i.qty, 0)})
+            </button>
+            <button onClick={() => setShowCustomerModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-cyan-400">
+              <User className="w-4 h-4" /> Account
+            </button>
+            <button onClick={() => setPublicSection('about')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'about' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+              <Info className="w-4 h-4" /> About
+            </button>
+          </nav>
+        </>
+      )}
+
+      {/* ==================== ADMIN EDIT PRODUCT MODAL ==================== */}
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => { if (e.target === e.currentTarget) setEditingProduct(null); }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Product"
+        >
+          <form onSubmit={handleSaveProductEdit} className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3 text-xs my-auto">
+            <div className="flex justify-between items-center border-b border-slate-700 pb-2">
+              <h3 className="font-black text-base">✏️ Edit Product</h3>
+              <button type="button" onClick={() => setEditingProduct(null)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 font-bold uppercase">Product Name</label>
+              <input value={editingProduct.name} onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Category</label>
+                <input value={editingProduct.category || ''} onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Warranty</label>
+                <input value={editingProduct.warranty || ''} onChange={(e) => setEditingProduct({ ...editingProduct, warranty: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Selling Price ₹</label>
+                <input type="number" value={editingProduct.displayPrice} onChange={(e) => setEditingProduct({ ...editingProduct, displayPrice: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-emerald-400" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">MRP ₹</label>
+                <input type="number" value={editingProduct.mrp ?? getPricingMeta(editingProduct).mrp} onChange={(e) => setEditingProduct({ ...editingProduct, mrp: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Min ₹</label>
+                <input type="number" value={editingProduct.minPrice ?? 0} onChange={(e) => setEditingProduct({ ...editingProduct, minPrice: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Cost ₹</label>
+                <input type="number" value={editingProduct.costPrice ?? 0} onChange={(e) => setEditingProduct({ ...editingProduct, costPrice: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Stock</label>
+                <input type="number" value={editingProduct.stock ?? 0} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 font-bold uppercase">Description</label>
+              <textarea rows={2} value={editingProduct.description || ''} onChange={(e) => setEditingProduct({ ...editingProduct, description: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            </div>
+            <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
+              Save Product Changes
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* ==================== PRODUCT DETAIL MODAL ==================== */}
       <ProductDetailModal
+        key={selectedProduct?.id || 'no-product'}
         product={selectedProduct}
         allProducts={products}
         cartQty={selectedProduct ? (publicCart.find(i => i.id === selectedProduct.id)?.qty || 0) : 0}
@@ -2483,8 +3102,12 @@ if (pubData.success) {
       {/* ==================== CUSTOMER PROFILE, ORDERS, WISHLIST & WALLET MODAL ==================== */}
       {showCustomerModal && (
         <CustomerAuthWalletModal
+          key={currentCustomer?.phone || 'guest'}
           customer={currentCustomer}
           customerOrders={orders.filter(o => currentCustomer && o.customerPhone === currentCustomer.phone)}
+          customerTopups={walletTopups.filter(w => currentCustomer && w.customerPhone === currentCustomer.phone)}
+          customerReviews={reviewRequests.filter(r => currentCustomer && r.customerPhone === currentCustomer.phone)}
+          customerRedeems={redeemRequests.filter(rd => currentCustomer && rd.customerPhone === currentCustomer.phone)}
           wishlistProducts={products.filter(p => wishlistIds.includes(p.id))}
           shopUpiId={activeQr.upiId}
           onClose={() => setShowCustomerModal(false)}
@@ -2502,12 +3125,23 @@ if (pubData.success) {
 
       {/* ==================== PUBLIC CART & UPI-ONLY PAYMENT MODAL ==================== */}
       {showPublicCartModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowPublicCartModal(false); }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Checkout and Payment"
+        >
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3.5 my-auto">
             <div className="flex justify-between items-center border-b border-slate-700 pb-3">
               <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-500" /> Checkout & Payment</h3>
-              <button onClick={() => setShowPublicCartModal(false)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+              <button onClick={() => setShowPublicCartModal(false)} aria-label="Close checkout" className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
+
+            {publicCart.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-8">Your cart is empty. Tap + Cart on any product to add items.</p>
+            ) : (
+              <>
 
             <div className="space-y-2 max-h-40 overflow-y-auto">
               {publicCart.map((item) => (
@@ -2604,6 +3238,8 @@ if (pubData.success) {
             >
               ✅ Confirm Payment & Place Order (₹{publicCartFinalTotal})
             </button>
+              </>
+            )}
           </div>
         </div>
       )}

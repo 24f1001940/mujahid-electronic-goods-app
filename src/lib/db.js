@@ -4,6 +4,13 @@ import { PUBLIC_INITIAL_PRODUCTS } from './publicProducts.js';
 
 export const SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 
+// IST (Asia/Kolkata) YYYY-MM-DD business date key so midnight totals match Delhi shop hours
+export function getIstDateKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+}
+
 // Generates collision-proof numeric IDs safe for both JS Number and PostgreSQL bigint
 export function generateId() {
   return Date.now() * 1000 + Math.floor(Math.random() * 1000);
@@ -104,6 +111,12 @@ export const SHOP_CONFIG = {
   }
 };
 
+function parseTimestampMs(row) {
+  const raw = row?.updatedAt || row?.createdAtIso || row?.createdAt || '';
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 // Safely merge cloud rows into a Dexie table with a unique secondary key (&orderNo, &phone, etc.)
 export async function safeMergeByUniqueKey(table, rows, uniqueField) {
   if (!Array.isArray(rows) || rows.length === 0) return;
@@ -111,6 +124,8 @@ export async function safeMergeByUniqueKey(table, rows, uniqueField) {
     if (!row || !row[uniqueField]) continue;
     const existing = await table.where(uniqueField).equals(row[uniqueField]).first();
     if (existing) {
+      // Do not overwrite a newer local record with an older snapshot
+      if (parseTimestampMs(existing) > parseTimestampMs(row)) continue;
       await table.put({ ...existing, ...row, id: existing.id });
     } else {
       const { id: _ignoreId, ...cleanRow } = row;
@@ -119,41 +134,71 @@ export async function safeMergeByUniqueKey(table, rows, uniqueField) {
   }
 }
 
+// Authoritatively replace a unique-key table with cloud sync results so wipes and deletes stay identical across devices
+export async function replaceTableByUniqueKey(table, rows, uniqueField) {
+  if (!Array.isArray(rows)) return;
+  const seen = new Set();
+  const cleanRows = [];
+  for (const row of rows) {
+    if (!row || !row[uniqueField]) continue;
+    const key = String(row[uniqueField]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const { id: _ignoreId, ...rest } = row;
+    cleanRows.push(rest);
+  }
+  await table.clear();
+  if (cleanRows.length > 0) {
+    await table.bulkAdd(cleanRows);
+  }
+}
+
 // Safely merge public Supabase data without erasing admin secret costPrice/minPrice or causing ConstraintErrors
 export async function safeMergePublicData(pubData) {
-  if (!pubData || !pubData.success) return;
+  if (!pubData) return;
 
-  if (Array.isArray(pubData.products) && pubData.products.length > 0) {
+  if (pubData.productsSynced && Array.isArray(pubData.products)) {
     const existingProducts = await db.products.toArray();
     const existingMap = new Map(existingProducts.map((p) => [Number(p.id), p]));
     const cloudIds = new Set(pubData.products.map((p) => Number(p.id)));
 
-    const merged = pubData.products.map((cloudProd) => {
-      const local = existingMap.get(Number(cloudProd.id));
-      return {
-        ...local,
-        ...cloudProd,
-        // Preserve private admin pricing fields if already present locally
-        costPrice: local?.costPrice ?? cloudProd.costPrice ?? 0,
-        minPrice: local?.minPrice ?? cloudProd.minPrice ?? cloudProd.displayPrice
-      };
-    });
+    const merged = pubData.products
+      .filter((p) => p && p.id)
+      .map((cloudProd) => {
+        const local = existingMap.get(Number(cloudProd.id));
+        return {
+          ...local,
+          ...cloudProd,
+          // Preserve private admin pricing fields if already present locally
+          costPrice: local?.costPrice ?? cloudProd.costPrice ?? 0,
+          minPrice: local?.minPrice ?? cloudProd.minPrice ?? cloudProd.displayPrice
+        };
+      });
 
-    await db.products.bulkPut(merged);
+    if (merged.length > 0) {
+      await db.products.bulkPut(merged);
+    }
 
     // Remove unedited local default seed products that do not exist in cloud
-    for (const local of existingProducts) {
-      if (local.updatedAt === SEED_TIMESTAMP && !cloudIds.has(Number(local.id))) {
-        await db.products.delete(local.id);
+    if (cloudIds.size > 0) {
+      for (const local of existingProducts) {
+        if (local.updatedAt === SEED_TIMESTAMP && !cloudIds.has(Number(local.id))) {
+          await db.products.delete(local.id);
+        }
       }
     }
   }
 
-  if (Array.isArray(pubData.coupons) && pubData.coupons.length > 0) {
-    await safeMergeByUniqueKey(db.coupons, pubData.coupons, 'code');
+  if (pubData.couponsSynced && Array.isArray(pubData.coupons)) {
+    if (pubData.coupons.length > 0) {
+      await safeMergeByUniqueKey(db.coupons, pubData.coupons, 'code');
+    }
   }
-  if (Array.isArray(pubData.qrs) && pubData.qrs.length > 0) {
-    await db.qrs.bulkPut(pubData.qrs);
+  if (pubData.qrsSynced && Array.isArray(pubData.qrs)) {
+    await db.qrs.clear();
+    if (pubData.qrs.length > 0) {
+      await db.qrs.bulkPut(pubData.qrs);
+    }
   }
   if (pubData.customer) {
     await safeMergeByUniqueKey(db.customers, [pubData.customer], 'phone');
@@ -169,6 +214,12 @@ export async function safeMergePublicData(pubData) {
   }
   if (Array.isArray(pubData.walletTopups) && pubData.walletTopups.length > 0) {
     await db.walletTopups.bulkPut(pubData.walletTopups);
+  }
+  if (Array.isArray(pubData.reviewRequests) && pubData.reviewRequests.length > 0) {
+    await db.reviewRequests.bulkPut(pubData.reviewRequests);
+  }
+  if (Array.isArray(pubData.redeemRequests) && pubData.redeemRequests.length > 0) {
+    await db.redeemRequests.bulkPut(pubData.redeemRequests);
   }
 }
 
