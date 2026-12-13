@@ -57,6 +57,9 @@ export default function MujahidElectronicApp() {
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [syncStatusInfo, setSyncStatusInfo] = useState({ state: 'idle', message: '', syncedAt: '' });
   const [dbSchemaStatus, setDbSchemaStatus] = useState(null);
+  const [repairingSchema, setRepairingSchema] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
   const [todayStr, setTodayStr] = useState('');
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const autoSyncTimer = useRef(null);
@@ -187,6 +190,12 @@ export default function MujahidElectronicApp() {
     }
   }, [selectedQrId]);
 
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ message, type });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
+  }, []);
+
   const fetchDbSchemaStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/db-status', { cache: 'no-store' });
@@ -200,7 +209,7 @@ export default function MujahidElectronicApp() {
   const runCloudSync = useCallback(async ({ replaceCloud = false, notify = false } = {}) => {
     if (!isOnlineRef.current) {
       setSyncStatusInfo((prev) => ({ ...prev, state: 'offline', message: 'Offline — changes saved locally' }));
-      if (notify) alert('You are currently offline. Changes are saved locally and will sync when online.');
+      if (notify) showToast('Offline — changes saved locally and will sync when online.', 'info');
       return { success: false };
     }
     if (syncInFlight.current || !isAdminRef.current) return { success: false };
@@ -212,16 +221,18 @@ export default function MujahidElectronicApp() {
       if (result.success) {
         await refreshAllData();
         setSyncStatusInfo({ state: 'synced', message: result.message, syncedAt: result.syncedAt || new Date().toISOString() });
+        fetchDbSchemaStatus();
+        if (notify) showToast(result.message, 'success');
       } else {
         setSyncStatusInfo((prev) => ({ ...prev, state: 'error', message: result.message || 'Cloud sync failed' }));
+        if (notify) showToast(result.message || 'Cloud sync failed', 'error');
       }
-      if (notify) alert(result.message);
       return result;
     } finally {
       syncInFlight.current = false;
       setSyncingCloud(false);
     }
-  }, [refreshAllData]);
+  }, [refreshAllData, fetchDbSchemaStatus, showToast]);
 
   const scheduleAutoSync = useCallback(() => {
     if (!isAdminRef.current || !isOnlineRef.current || syncInFlight.current) return;
@@ -1492,13 +1503,74 @@ export default function MujahidElectronicApp() {
   };
 
   const handleWipeEverythingForHandover = async () => {
-    const check = prompt('⚠️ DANGER: Type DELETE to wipe 100% of the database to start from complete zero:');
+    const check = prompt('⚠️ DANGER: Type DELETE to wipe 100% of the local & cloud database to start from complete zero:');
     if (check !== 'DELETE') return;
-    await wipeEntireDatabaseClean();
-    setCart([]);
-    await refreshAllData();
-    await replaceCloudWithLocalData();
-    alert('🧹 Database 100% wiped clean!');
+    setRepairingSchema(true);
+    try {
+      await wipeEntireDatabaseClean();
+      setCart([]);
+      await fetch('/api/admin/init-schema', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'reset_all', seedDefaults: false })
+      });
+      await refreshAllData();
+      await fetchDbSchemaStatus();
+      await replaceCloudWithLocalData();
+      showToast('Database 100% wiped clean across local & cloud!', 'success');
+    } finally {
+      setRepairingSchema(false);
+    }
+  };
+
+  const handleRepairCloudSchema = async () => {
+    setRepairingSchema(true);
+    try {
+      const res = await fetch('/api/admin/init-schema', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'ensure', seedDefaults: true })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not repair cloud tables.', 'error');
+        return;
+      }
+      setDbSchemaStatus(data.schema || null);
+      await runCloudSync({ notify: false });
+      showToast('All 17 Supabase tables verified & synced!', 'success');
+    } catch (err) {
+      showToast(`Cloud repair failed: ${err.message}`, 'error');
+    } finally {
+      setRepairingSchema(false);
+    }
+  };
+
+  const handleResetAndSeedAll = async () => {
+    if (!confirm('Reset ALL 17 cloud tables + local storage and re-seed fresh default shop products, QRs, raw materials, and coupons?')) return;
+    setRepairingSchema(true);
+    try {
+      await wipeEntireDatabaseClean();
+      setCart([]);
+      const res = await fetch('/api/admin/init-schema', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'reset_all', seedDefaults: true })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not reset & seed cloud database.', 'error');
+        return;
+      }
+      localStorage.removeItem('meg_clean_slate');
+      setDbSchemaStatus(data.schema || null);
+      await runCloudSync({ notify: false });
+      showToast('Fresh database recreated & seeded across Supabase + this device!', 'success');
+    } catch (err) {
+      showToast(`Reset failed: ${err.message}`, 'error');
+    } finally {
+      setRepairingSchema(false);
+    }
   };
 
   const handleReloadDemoData = async () => {
@@ -1506,7 +1578,7 @@ export default function MujahidElectronicApp() {
     await reloadDefaultShopData();
     await refreshAllData();
     await replaceCloudWithLocalData();
-    alert('✅ Default shop products restored!');
+    showToast('Default shop products restored & synced!', 'success');
   };
 
   // ================= ADD PRODUCT (WITH ARRIVAL DATE + STOCK LEDGER LOG) =================
@@ -2126,6 +2198,26 @@ export default function MujahidElectronicApp() {
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-500">Management workspace</p>
                   <p className="admin-nav-subtitle text-xs text-slate-400 mt-0.5">Mujahid Electronic Goods</p>
+                  <span className={`inline-flex items-center gap-1.5 mt-1.5 text-[11px] font-bold ${
+                    syncStatusInfo.state === 'synced'
+                      ? 'text-emerald-400'
+                      : syncStatusInfo.state === 'error'
+                      ? 'text-rose-400'
+                      : syncStatusInfo.state === 'offline'
+                      ? 'text-amber-400'
+                      : 'text-cyan-400'
+                  }`}>
+                    <RefreshCw className={`w-3 h-3 ${syncingCloud ? 'animate-spin' : ''}`} />
+                    {syncStatusInfo.state === 'synced'
+                      ? `Synced ${syncStatusInfo.syncedAt ? new Date(syncStatusInfo.syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''}`
+                      : syncStatusInfo.state === 'error'
+                      ? 'Sync Error'
+                      : syncStatusInfo.state === 'offline'
+                      ? 'Offline (Local)'
+                      : syncStatusInfo.state === 'syncing'
+                      ? 'Syncing Cloud...'
+                      : isOnline ? 'Online · Ready' : 'Offline'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <button
@@ -2133,7 +2225,7 @@ export default function MujahidElectronicApp() {
                     disabled={syncingCloud}
                     className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-500/10 text-blue-400 border border-blue-500/30 flex items-center gap-1 cursor-pointer"
                   >
-                    <Cloud className="w-3.5 h-3.5" /> {syncingCloud ? 'Syncing...' : 'Sync'}
+                    <Cloud className="w-3.5 h-3.5" /> {syncingCloud ? 'Syncing' : 'Sync'}
                   </button>
                   <button
                     type="button"
@@ -2143,28 +2235,6 @@ export default function MujahidElectronicApp() {
                     {adminNavCollapsed ? 'Menu' : 'Hide'}
                   </button>
                 </div>
-              </div>
-              <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-                <span className={`px-2.5 py-1 rounded-full font-bold flex items-center gap-1.5 ${
-                  syncStatusInfo.state === 'synced'
-                    ? 'bg-emerald-500/15 text-emerald-400'
-                    : syncStatusInfo.state === 'error'
-                    ? 'bg-rose-500/15 text-rose-400'
-                    : syncStatusInfo.state === 'offline'
-                    ? 'bg-amber-500/15 text-amber-400'
-                    : 'bg-cyan-500/15 text-cyan-400'
-                }`}>
-                  <RefreshCw className={`w-3 h-3 ${syncingCloud ? 'animate-spin' : ''}`} />
-                  {syncStatusInfo.state === 'synced'
-                    ? `Cloud Synced ${syncStatusInfo.syncedAt ? new Date(syncStatusInfo.syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : ''}`
-                    : syncStatusInfo.state === 'error'
-                    ? 'Sync Error (Tap Sync)'
-                    : syncStatusInfo.state === 'offline'
-                    ? 'Offline (Local Only)'
-                    : syncStatusInfo.state === 'syncing'
-                    ? 'Syncing Cloud...'
-                    : isOnline ? 'Online · Ready' : 'Offline'}
-                </span>
               </div>
 
               <div className="admin-nav-items">
@@ -2219,15 +2289,23 @@ export default function MujahidElectronicApp() {
             <div className="admin-main-content space-y-5 min-w-0">
 
               {dbSchemaStatus && !dbSchemaStatus.ready && (
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/40 text-xs space-y-1.5">
-                  <p className="font-black text-rose-400 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    Supabase Schema Incomplete ({dbSchemaStatus.missingTables?.length || 0} table(s) missing on {dbSchemaStatus.host || 'Supabase'})
-                  </p>
-                  <p className="text-slate-300">
-                    Missing: <span className="font-mono text-rose-300">{dbSchemaStatus.missingTables?.join(', ')}</span>.
-                    Run <code className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">supabase/schema.sql</code> in Supabase SQL Editor so multi-device cloud sync works for all 17 tables.
-                  </p>
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/40 text-xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-black text-rose-400 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      Supabase Schema Incomplete ({dbSchemaStatus.missingTables?.length || 0} table(s) missing on {dbSchemaStatus.host || 'Supabase'})
+                    </p>
+                    <p className="text-slate-300">
+                      Missing: <span className="font-mono text-rose-300">{dbSchemaStatus.missingTables?.join(', ')}</span>
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleRepairCloudSchema}
+                    disabled={repairingSchema}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer shrink-0"
+                  >
+                    {repairingSchema ? 'Creating Tables...' : '⚡ Create Missing Cloud Tables'}
+                  </button>
                 </div>
               )}
 
@@ -2960,13 +3038,15 @@ export default function MujahidElectronicApp() {
               {adminTab === 'backup' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fade-in">
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border-2 border-red-500/40 space-y-2.5">
-                    <h3 className="font-black text-red-500 text-sm">Reset Testing DB</h3>
+                    <h3 className="font-black text-red-500 text-sm">Reset & Re-Seed Database</h3>
+                    <button onClick={handleResetAndSeedAll} disabled={repairingSchema} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🔄 Fresh Reset & Seed Cloud + Local</button>
                     <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Test Bills Only</button>
-                    <button onClick={handleWipeEverythingForHandover} className="w-full bg-red-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🗑️ Delete 100% All DB</button>
+                    <button onClick={handleWipeEverythingForHandover} disabled={repairingSchema} className="w-full bg-red-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🗑️ Delete 100% All DB</button>
                     <button onClick={handleReloadDemoData} className="w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">↺ Reload Default Products</button>
                   </div>
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-2.5">
                     <h3 className="font-black text-sm">Cloud Sync & JSON Backup</h3>
+                    <button onClick={handleRepairCloudSchema} disabled={repairingSchema} className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">⚡ Repair / Verify 17 Cloud Tables</button>
                     <button onClick={handleCloudSync} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">☁️ Sync Cloud Now</button>
                     <button onClick={handleDownloadBackup} className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">📥 Download Backup (.JSON)</button>
                     <label className="block text-center w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
@@ -3259,6 +3339,23 @@ export default function MujahidElectronicApp() {
               Continue Shopping
             </button>
           </div>
+        </div>
+      )}
+
+      {/* ==================== FLOATING STATUS TOAST ==================== */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-20 lg:bottom-5 right-4 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-bold flex items-center justify-between gap-3 animate-fade-in ${
+            toast.type === 'error'
+              ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+              : toast.type === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+              : 'bg-slate-900/95 border-cyan-500/40 text-cyan-200'
+          }`}
+        >
+          <span>{toast.message}</span>
+          <button onClick={() => setToast(null)} aria-label="Dismiss notification" className="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
         </div>
       )}
 

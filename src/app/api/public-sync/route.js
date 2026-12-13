@@ -1,6 +1,7 @@
 // src/app/api/public-sync/route.js
 import { NextResponse } from 'next/server';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
+import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -74,11 +75,23 @@ export async function GET(request) {
 
     const supabase = getAdminSupabase();
 
-    const [prodRes, couponRes, qrRes] = await Promise.all([
+    let [prodRes, couponRes, qrRes] = await Promise.all([
       supabase.from('meg_products').select('payload'),
       supabase.from('meg_coupons').select('payload'),
       supabase.from('meg_qrs').select('payload')
     ]);
+
+    if (
+      (isMissingTableError(prodRes.error) || isMissingTableError(couponRes.error) || isMissingTableError(qrRes.error)) &&
+      isPostgresConfigured()
+    ) {
+      await ensureMegSchema();
+      [prodRes, couponRes, qrRes] = await Promise.all([
+        supabase.from('meg_products').select('payload'),
+        supabase.from('meg_coupons').select('payload'),
+        supabase.from('meg_qrs').select('payload')
+      ]);
+    }
 
     const warnings = [];
     if (prodRes.error) warnings.push(`meg_products: ${prodRes.error.message}`);

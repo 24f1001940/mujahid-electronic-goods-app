@@ -1,6 +1,7 @@
 import { connection, NextResponse } from 'next/server';
 import { PUBLIC_INITIAL_PRODUCTS } from '@/lib/publicProducts';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
+import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 
 function publicImage(value) {
   if (typeof value !== 'string' || value.length > 300_000) return '/product-placeholder.svg';
@@ -41,10 +42,20 @@ export async function GET() {
   }
 
   try {
-    const { data, error } = await getAdminSupabase()
+    const supabase = getAdminSupabase();
+    let { data, error } = await supabase
       .from('meg_products')
       .select('id, payload')
       .order('id', { ascending: true });
+    if (error && isMissingTableError(error) && isPostgresConfigured()) {
+      await ensureMegSchema();
+      const retry = await supabase
+        .from('meg_products')
+        .select('id, payload')
+        .order('id', { ascending: true });
+      data = retry.data;
+      error = retry.error;
+    }
     if (error) throw error;
     const products = (data || []).map(toPublicProduct).filter(Boolean);
     return NextResponse.json({ products, source: 'shared-catalog' }, { headers });

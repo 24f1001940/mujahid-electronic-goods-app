@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
+import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 
 const SEED_EPOCH_MS = Date.parse('1970-01-01T00:00:00.000Z');
 
@@ -92,13 +93,21 @@ export async function POST(request) {
   try {
     const supabase = getAdminSupabase();
     const result = {};
+    let schemaEnsured = false;
 
     for (const [table, localKey, remoteKey] of TABLES) {
       const rows = body[localKey] ?? [];
 
-      const { data: remoteRows, error: readError } = await supabase
+      let { data: remoteRows, error: readError } = await supabase
         .from(table)
         .select(`${remoteKey}, payload, updated_at`);
+      if (readError && !schemaEnsured && isMissingTableError(readError) && isPostgresConfigured()) {
+        await ensureMegSchema();
+        schemaEnsured = true;
+        const retry = await supabase.from(table).select(`${remoteKey}, payload, updated_at`);
+        remoteRows = retry.data;
+        readError = retry.error;
+      }
       if (readError) {
         throw new Error(`Table "${table}" read failed (run supabase/schema.sql in Supabase SQL Editor if missing): ${readError.message}`);
       }
