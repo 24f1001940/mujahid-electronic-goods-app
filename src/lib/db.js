@@ -2,6 +2,13 @@
 import Dexie from 'dexie';
 import { PUBLIC_INITIAL_PRODUCTS } from './publicProducts.js';
 
+export const SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
+
+// Generates collision-proof numeric IDs safe for both JS Number and PostgreSQL bigint
+export function generateId() {
+  return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+}
+
 export const db = new Dexie('MujahidElectronicsDB_v3');
 
 db.version(1).stores({
@@ -44,7 +51,6 @@ db.version(3).stores({
   repairPayments: '++id, tokenNo, type, createdAt, syncStatus'
 });
 
-// Version 4: Adds Customers, Coupons, Google Maps Review Wallet & Redeem Requests
 db.version(4).stores({
   products: '++id, name, category, itemType, syncStatus, updatedAt, isActive',
   invoices: '++id, &invoiceNo, customerName, customerPhone, customerEmail, dateOnly, dateKey, udhaarAmount, syncStatus, updatedAt',
@@ -63,6 +69,7 @@ db.version(4).stores({
   reviewRequests: '++id, customerPhone, reviewerName, status, createdAt, updatedAt',
   redeemRequests: '++id, customerPhone, upiId, amount, status, createdAt, updatedAt'
 });
+
 db.version(5).stores({
   products: '++id, name, category, itemType, syncStatus, updatedAt, isActive',
   invoices: '++id, &invoiceNo, customerName, customerPhone, customerEmail, dateOnly, dateKey, udhaarAmount, syncStatus, updatedAt',
@@ -97,6 +104,81 @@ export const SHOP_CONFIG = {
   }
 };
 
+// Safely merge cloud rows into a Dexie table with a unique secondary key (&orderNo, &phone, etc.)
+export async function safeMergeByUniqueKey(table, rows, uniqueField) {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  for (const row of rows) {
+    if (!row || !row[uniqueField]) continue;
+    const existing = await table.where(uniqueField).equals(row[uniqueField]).first();
+    if (existing) {
+      await table.put({ ...existing, ...row, id: existing.id });
+    } else {
+      const { id: _ignoreId, ...cleanRow } = row;
+      await table.add(cleanRow);
+    }
+  }
+}
+
+// Safely merge public Supabase data without erasing admin secret costPrice/minPrice or causing ConstraintErrors
+export async function safeMergePublicData(pubData) {
+  if (!pubData || !pubData.success) return;
+
+  if (Array.isArray(pubData.products) && pubData.products.length > 0) {
+    const existingProducts = await db.products.toArray();
+    const existingMap = new Map(existingProducts.map((p) => [Number(p.id), p]));
+    const cloudIds = new Set(pubData.products.map((p) => Number(p.id)));
+
+    const merged = pubData.products.map((cloudProd) => {
+      const local = existingMap.get(Number(cloudProd.id));
+      return {
+        ...local,
+        ...cloudProd,
+        // Preserve private admin pricing fields if already present locally
+        costPrice: local?.costPrice ?? cloudProd.costPrice ?? 0,
+        minPrice: local?.minPrice ?? cloudProd.minPrice ?? cloudProd.displayPrice
+      };
+    });
+
+    await db.products.bulkPut(merged);
+
+    // Remove unedited local default seed products that do not exist in cloud
+    for (const local of existingProducts) {
+      if (local.updatedAt === SEED_TIMESTAMP && !cloudIds.has(Number(local.id))) {
+        await db.products.delete(local.id);
+      }
+    }
+  }
+
+  if (Array.isArray(pubData.coupons) && pubData.coupons.length > 0) {
+    await safeMergeByUniqueKey(db.coupons, pubData.coupons, 'code');
+  }
+  if (Array.isArray(pubData.qrs) && pubData.qrs.length > 0) {
+    await db.qrs.bulkPut(pubData.qrs);
+  }
+  if (pubData.customer) {
+    await safeMergeByUniqueKey(db.customers, [pubData.customer], 'phone');
+  }
+  if (Array.isArray(pubData.orders) && pubData.orders.length > 0) {
+    await safeMergeByUniqueKey(db.orders, pubData.orders, 'orderNo');
+  }
+  if (Array.isArray(pubData.repairs) && pubData.repairs.length > 0) {
+    await safeMergeByUniqueKey(db.repairs, pubData.repairs, 'tokenNo');
+  }
+  if (Array.isArray(pubData.invoices) && pubData.invoices.length > 0) {
+    await safeMergeByUniqueKey(db.invoices, pubData.invoices, 'invoiceNo');
+  }
+  if (Array.isArray(pubData.walletTopups) && pubData.walletTopups.length > 0) {
+    await db.walletTopups.bulkPut(pubData.walletTopups);
+  }
+}
+
+// Soft-delete so deletions sync across all devices instead of coming back from cloud
+export async function softDeleteRecord(table, id) {
+  if (id === undefined || id === null) return;
+  const now = new Date().toISOString();
+  await table.update(id, { isDeleted: true, updatedAt: now, syncStatus: 'PENDING_SYNC' });
+}
+
 let initPromise = null;
 
 export async function initDatabase() {
@@ -107,12 +189,18 @@ export async function initDatabase() {
     initPromise = (async () => {
       try {
         if ((await db.products.count()) === 0) {
-          await db.products.bulkPut(PUBLIC_INITIAL_PRODUCTS);
+          await db.products.bulkPut(
+            PUBLIC_INITIAL_PRODUCTS.map((p) => ({
+              ...p,
+              updatedAt: SEED_TIMESTAMP,
+              isDeleted: false
+            }))
+          );
         }
         if ((await db.coupons.count()) === 0) {
           await db.coupons.bulkPut([
-            { id: 1, code: 'DAWAT10', type: 'PERCENT', value: 10, minOrder: 500, active: true, updatedAt: new Date().toISOString() },
-            { id: 2, code: 'WELCOME50', type: 'FLAT', value: 50, minOrder: 300, active: true, updatedAt: new Date().toISOString() }
+            { id: 1, code: 'DAWAT10', type: 'PERCENT', value: 10, minOrder: 500, active: true, isDeleted: false, updatedAt: SEED_TIMESTAMP },
+            { id: 2, code: 'WELCOME50', type: 'FLAT', value: 50, minOrder: 300, active: true, isDeleted: false, updatedAt: SEED_TIMESTAMP }
           ]);
         }
       } catch (error) {
@@ -138,7 +226,8 @@ export async function clearTestTransactionsOnly() {
       db.orders,
       db.repairPayments,
       db.reviewRequests,
-      db.redeemRequests
+      db.redeemRequests,
+      db.walletTopups
     ],
     async () => {
       await db.invoices.clear();
@@ -152,6 +241,7 @@ export async function clearTestTransactionsOnly() {
       await db.repairPayments.clear();
       await db.reviewRequests.clear();
       await db.redeemRequests.clear();
+      await db.walletTopups.clear();
     }
   );
 }
@@ -178,7 +268,8 @@ export async function wipeEntireDatabaseClean() {
       db.customers,
       db.coupons,
       db.reviewRequests,
-      db.redeemRequests
+      db.redeemRequests,
+      db.walletTopups
     ],
     async () => {
       await db.products.clear();
@@ -197,6 +288,7 @@ export async function wipeEntireDatabaseClean() {
       await db.coupons.clear();
       await db.reviewRequests.clear();
       await db.redeemRequests.clear();
+      await db.walletTopups.clear();
     }
   );
 }
@@ -206,6 +298,7 @@ export async function reloadDefaultShopData() {
   const response = await fetch('/api/admin/bootstrap', { cache: 'no-store' });
   if (!response.ok) throw new Error('Secure starter data could not be loaded. Please sign in again.');
   const data = await response.json();
+  const now = new Date().toISOString();
 
   await db.transaction('rw', db.products, db.qrs, db.rawMaterials, async () => {
     const currentProducts = await db.products.toArray();
@@ -213,11 +306,13 @@ export async function reloadDefaultShopData() {
     const defaultIds = new Set(data.products.map((product) => product.id));
     const mergedDefaults = data.products.map((defaults) => {
       const current = currentById.get(defaults.id);
-      if (!current || current.name !== defaults.name) return defaults;
+      if (!current || current.name !== defaults.name) return { ...defaults, isDeleted: false, updatedAt: now };
       const { available: _available, ...currentRecord } = current;
       return {
         ...defaults,
         ...currentRecord,
+        isDeleted: false,
+        updatedAt: now,
         costPrice: current.costPrice ?? defaults.costPrice,
         minPrice: current.minPrice ?? defaults.minPrice,
         stock: current.stock ?? defaults.stock,
@@ -232,8 +327,8 @@ export async function reloadDefaultShopData() {
     const customProducts = currentProducts.filter((product) => !defaultIds.has(product.id));
     await db.products.clear();
     await db.products.bulkPut([...mergedDefaults, ...customProducts]);
-    if ((await db.qrs.count()) === 0) await db.qrs.bulkPut(data.qrs);
-    if ((await db.rawMaterials.count()) === 0) await db.rawMaterials.bulkPut(data.rawMaterials);
+    if ((await db.qrs.count()) === 0) await db.qrs.bulkPut(data.qrs.map((q) => ({ ...q, updatedAt: now })));
+    if ((await db.rawMaterials.count()) === 0) await db.rawMaterials.bulkPut(data.rawMaterials.map((rm) => ({ ...rm, updatedAt: now })));
   });
 
   localStorage.removeItem('meg_clean_slate');

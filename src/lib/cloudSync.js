@@ -1,22 +1,12 @@
 // src/lib/cloudSync.js
-import { db } from './db';
+import { db, SEED_TIMESTAMP, safeMergeByUniqueKey } from './db';
 import { compressBase64IfLarge } from './imageUtils';
 
-async function safeMergeByUniqueKey(table, rows, uniqueField) {
-  if (!Array.isArray(rows) || rows.length === 0) return;
-  for (const row of rows) {
-    if (!row || !row[uniqueField]) continue;
-    const existing = await table.where(uniqueField).equals(row[uniqueField]).first();
-    if (existing) {
-      await table.put({ ...row, id: existing.id });
-    } else {
-      const { id: _ignoreId, ...cleanRow } = row;
-      await table.add(cleanRow);
-    }
-  }
+function rowTimestamp(row) {
+  return row?.updatedAt || row?.createdAtIso || row?.createdAt || SEED_TIMESTAMP;
 }
 
-export async function syncDeviceWithCloud() {
+export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
   try {
     const [
       rawProducts,
@@ -79,25 +69,25 @@ export async function syncDeviceWithCloud() {
       })
     );
 
-    const now = new Date().toISOString();
     const payload = {
-      products: products.map((p) => ({ id: p.id, payload: { ...p, syncStatus: 'SYNCED' }, updated_at: p.updatedAt || now })),
-      invoices: invoices.map((i) => ({ invoice_no: i.invoiceNo, payload: { ...i, syncStatus: 'SYNCED' }, updated_at: i.updatedAt || i.createdAtIso || now })),
-      khata: khata.map((k) => ({ customer_phone: k.customerPhone, payload: k, updated_at: k.updatedAt || now })),
-      repairs: repairs.map((r) => ({ token_no: r.tokenNo, payload: { ...r, syncStatus: 'SYNCED' }, updated_at: r.updatedAt || now })),
-      expenses: expenses.map((e) => ({ id: e.id, payload: { ...e, syncStatus: 'SYNCED' }, updated_at: e.updatedAt || e.createdAtIso || now })),
-      rawMaterials: rawMaterials.map((rm) => ({ id: rm.id, payload: rm, updated_at: rm.updatedAt || now })),
-      orders: orders.map((order) => ({ order_no: order.orderNo, payload: order, updated_at: order.updatedAt || order.createdAt || now })),
-      repairPayments: repairPayments.map((payment) => ({ id: payment.id, payload: payment, updated_at: payment.createdAt || now })),
-      qrs: qrs.map((qr) => ({ id: qr.id, payload: qr, updated_at: qr.updatedAt || now })),
-      stockMovements: stockMovements.map((m) => ({ id: m.id, payload: m, updated_at: m.createdAt || now })),
-      khataTransactions: khataTransactions.map((t) => ({ id: t.id, payload: t, updated_at: t.createdAt || now })),
-      auditLogs: auditLogs.map((l) => ({ id: l.id, payload: l, updated_at: l.createdAt || now })),
-      customers: customers.map((c) => ({ phone: c.phone, payload: c, updated_at: c.updatedAt || c.createdAt || now })),
-      coupons: coupons.map((cp) => ({ code: cp.code, payload: cp, updated_at: cp.updatedAt || now })),
-      reviewRequests: reviewRequests.map((rv) => ({ id: rv.id, payload: rv, updated_at: rv.updatedAt || rv.createdAt || now })),
-      redeemRequests: redeemRequests.map((rd) => ({ id: rd.id, payload: rd, updated_at: rd.updatedAt || rd.createdAt || now })),
-      walletTopups: walletTopups.map((wt) => ({ id: wt.id, payload: wt, updated_at: wt.updatedAt || wt.createdAt || now }))
+      replaceCloud,
+      products: products.map((p) => ({ id: p.id, payload: { ...p, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(p) })),
+      invoices: invoices.map((i) => ({ invoice_no: i.invoiceNo, payload: { ...i, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(i) })),
+      khata: khata.map((k) => ({ customer_phone: k.customerPhone, payload: k, updated_at: rowTimestamp(k) })),
+      repairs: repairs.map((r) => ({ token_no: r.tokenNo, payload: { ...r, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(r) })),
+      expenses: expenses.map((e) => ({ id: e.id, payload: { ...e, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(e) })),
+      rawMaterials: rawMaterials.map((rm) => ({ id: rm.id, payload: rm, updated_at: rowTimestamp(rm) })),
+      orders: orders.map((o) => ({ order_no: o.orderNo, payload: o, updated_at: rowTimestamp(o) })),
+      repairPayments: repairPayments.map((rp) => ({ id: rp.id, payload: rp, updated_at: rowTimestamp(rp) })),
+      qrs: qrs.map((qr) => ({ id: qr.id, payload: qr, updated_at: rowTimestamp(qr) })),
+      stockMovements: stockMovements.map((m) => ({ id: m.id, payload: m, updated_at: rowTimestamp(m) })),
+      khataTransactions: khataTransactions.map((t) => ({ id: t.id, payload: t, updated_at: rowTimestamp(t) })),
+      auditLogs: auditLogs.map((l) => ({ id: l.id, payload: l, updated_at: rowTimestamp(l) })),
+      customers: customers.map((c) => ({ phone: c.phone, payload: c, updated_at: rowTimestamp(c) })),
+      coupons: coupons.map((cp) => ({ code: cp.code, payload: cp, updated_at: rowTimestamp(cp) })),
+      reviewRequests: reviewRequests.map((rv) => ({ id: rv.id, payload: rv, updated_at: rowTimestamp(rv) })),
+      redeemRequests: redeemRequests.map((rd) => ({ id: rd.id, payload: rd, updated_at: rowTimestamp(rd) })),
+      walletTopups: walletTopups.map((wt) => ({ id: wt.id, payload: wt, updated_at: rowTimestamp(wt) }))
     };
 
     const response = await fetch('/api/cloud-sync', {
@@ -105,16 +95,17 @@ export async function syncDeviceWithCloud() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+
     const responseText = await response.text();
     let result;
     try {
       result = JSON.parse(responseText);
     } catch {
-      throw new Error(`Cloud sync returned HTTP ${response.status}. ${responseText.slice(0, 100)}`);
+      throw new Error(`Cloud sync returned HTTP ${response.status}. ${responseText.slice(0, 120)}`);
     }
     if (!response.ok) throw new Error(result.error || 'Cloud sync failed');
 
-    // Safely merge unique-key tables so customer orders & accounts NEVER fail to sync!
+    // Merge unique-key tables cleanly
     await safeMergeByUniqueKey(db.orders, result.orders, 'orderNo');
     await safeMergeByUniqueKey(db.invoices, result.invoices, 'invoiceNo');
     await safeMergeByUniqueKey(db.khata, result.khata, 'customerPhone');
@@ -122,30 +113,36 @@ export async function syncDeviceWithCloud() {
     await safeMergeByUniqueKey(db.customers, result.customers, 'phone');
     await safeMergeByUniqueKey(db.coupons, result.coupons, 'code');
 
-    // Standard ID-keyed tables
-    const idTables = {
-      products: db.products,
-      expenses: db.expenses,
-      rawMaterials: db.rawMaterials,
-      repairPayments: db.repairPayments,
-      qrs: db.qrs,
-      stockMovements: db.stockMovements,
-      khataTransactions: db.khataTransactions,
-      auditLogs: db.auditLogs,
-      reviewRequests: db.reviewRequests,
-      redeemRequests: db.redeemRequests,
-      walletTopups: db.walletTopups
-    };
-    for (const [key, localTable] of Object.entries(idTables)) {
-      if (result[key]?.length > 0) await localTable.bulkPut(result[key]);
+    // Replace ID-keyed tables with authoritative cloud snapshot so all devices stay 100% identical
+    const idTables = [
+      ['products', db.products],
+      ['expenses', db.expenses],
+      ['rawMaterials', db.rawMaterials],
+      ['repairPayments', db.repairPayments],
+      ['qrs', db.qrs],
+      ['stockMovements', db.stockMovements],
+      ['khataTransactions', db.khataTransactions],
+      ['auditLogs', db.auditLogs],
+      ['reviewRequests', db.reviewRequests],
+      ['redeemRequests', db.redeemRequests],
+      ['walletTopups', db.walletTopups]
+    ];
+
+    for (const [key, localTable] of idTables) {
+      if (Array.isArray(result[key])) {
+        await localTable.clear();
+        if (result[key].length > 0) {
+          await localTable.bulkPut(result[key]);
+        }
+      }
     }
 
     return {
       success: true,
       syncedAt: result.syncedAt || new Date().toISOString(),
-      message: 'Cloud sync completed successfully.'
+      message: 'All devices synced with Supabase cloud.'
     };
   } catch (err) {
-    return { success: false, message: `Sync deferred (Offline): ${err.message}` };
+    return { success: false, message: `Sync error: ${err.message}` };
   }
 }

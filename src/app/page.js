@@ -14,6 +14,9 @@ import {
   db,
   initDatabase,
   SHOP_CONFIG,
+  generateId,
+  safeMergePublicData,
+  softDeleteRecord,
   clearTestTransactionsOnly,
   wipeEntireDatabaseClean,
   reloadDefaultShopData
@@ -146,15 +149,18 @@ export default function MujahidElectronicApp() {
       db.walletTopups.reverse().toArray(),
       db.stockMovements.reverse().toArray()
     ]);
-    setProducts(p);
-    setQrs(q);
+    setProducts(p.filter((item) => !item.isDeleted));
+setQrs(q.filter((item) => !item.isDeleted));
+setCoupons(cp.filter((item) => !item.isDeleted));
+setKhataList(kh.filter((item) => !item.isDeleted));
+    
     setRepairs(r);
     setInvoices(inv);
-    setKhataList(kh);
+    
     setExpenses(exp);
     setRawMaterials(raw);
     setOrders(ord);
-    setCoupons(cp);
+    
     setReviewRequests(rv);
     setRedeemRequests(rd);
     setWalletTopups(wt);
@@ -214,18 +220,12 @@ export default function MujahidElectronicApp() {
 
         // Pull latest live data from Supabase
         const savedPhone = localStorage.getItem('meg_customer_phone') || '';
-        const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
-        const pubData = await pubRes.json();
-        if (pubData.success) {
-          if (pubData.products?.length > 0) await db.products.bulkPut(pubData.products);
-          if (pubData.coupons?.length > 0) await db.coupons.bulkPut(pubData.coupons);
-          if (pubData.qrs?.length > 0) await db.qrs.bulkPut(pubData.qrs);
-          if (pubData.customer) await db.customers.put(pubData.customer);
-          if (pubData.orders?.length > 0) await db.orders.bulkPut(pubData.orders);
-          if (pubData.repairs?.length > 0) await db.repairs.bulkPut(pubData.repairs);
-          if (pubData.walletTopups?.length > 0) await db.walletTopups.bulkPut(pubData.walletTopups);
-          await refreshAllData();
-        }
+       const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
+const pubData = await pubRes.json();
+if (pubData.success) {
+  await safeMergePublicData(pubData);
+  await refreshAllData();
+}
       } catch (error) {
         console.error('Shop data load handled:', error);
       } finally {

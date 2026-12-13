@@ -2,7 +2,9 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
-import { getAdminSupabase } from '@/lib/server/supabase';
+import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
+
+const SEED_EPOCH_MS = Date.parse('1970-01-01T00:00:00.000Z');
 
 const TABLES = [
   ['meg_products', 'products', 'id'],
@@ -32,9 +34,14 @@ function failure(message, status) {
   return NextResponse.json({ success: false, error: message }, { status, headers: NO_STORE });
 }
 
+function parseTimeMs(row) {
+  const raw = row?.payload?.updatedAt || row?.payload?.createdAtIso || row?.updated_at || row?.payload?.createdAt || '';
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : SEED_EPOCH_MS;
+}
+
 function validateSyncBody(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Sync payload must be an object.';
-  if (body.replaceCloud === true) return 'Cloud replacement is disabled until an atomic backup-and-restore flow is available.';
   for (const [_table, localKey, remoteKey] of TABLES) {
     const rows = body[localKey] ?? [];
     if (!Array.isArray(rows) || rows.length > MAX_ROWS_PER_TABLE) return `Invalid or oversized ${localKey} collection.`;
@@ -42,8 +49,9 @@ function validateSyncBody(body) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) return `Invalid ${localKey} record.`;
       if (row[remoteKey] === undefined || row[remoteKey] === null) return `Missing key for a ${localKey} record.`;
       if (!row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) return `Invalid payload for ${localKey}.`;
-      if (row.updated_at !== undefined && !Number.isFinite(Date.parse(row.updated_at))) return `Invalid timestamp in ${localKey}.`;
-      if (typeof row.payload.image === 'string' && row.payload.image.length > 350_000) return 'Product image exceeds the sync limit.';
+      if (typeof row.payload.image === 'string' && row.payload.image.length > 350_000) {
+        return `Product image too large in ${localKey}.`;
+      }
     }
   }
   return null;
@@ -51,16 +59,20 @@ function validateSyncBody(body) {
 
 async function readJsonBody(request) {
   const contentLength = Number(request.headers.get('content-length') || 0);
-  if (contentLength > MAX_BODY_BYTES) throw new Error('Sync payload is too large.');
+  if (contentLength > MAX_BODY_BYTES) throw new Error('Sync payload is too large (> 4MB).');
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw new Error('Sync payload is too large.');
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw new Error('Sync payload is too large (> 4MB).');
   return JSON.parse(text);
 }
 
 export async function POST(request) {
   const cookieStore = await cookies();
   if (!verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value)) {
-    return failure('Unauthorized', 401);
+    return failure('Unauthorized admin session.', 401);
+  }
+
+  if (!isSharedDatabaseConfigured()) {
+    return failure('Supabase env vars (NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not set on Vercel.', 503);
   }
 
   let body;
@@ -69,42 +81,75 @@ export async function POST(request) {
   } catch (error) {
     return failure(error instanceof Error ? error.message : 'Invalid sync payload.', 400);
   }
+
   const validationError = validateSyncBody(body);
   if (validationError) return failure(validationError, 400);
+
+  const replaceCloud = body.replaceCloud === true;
 
   try {
     const supabase = getAdminSupabase();
     const result = {};
+
     for (const [table, localKey, remoteKey] of TABLES) {
       const rows = body[localKey] ?? [];
+
       const { data: remoteRows, error: readError } = await supabase
         .from(table)
-        .select(`${remoteKey}, payload`);
-      if (readError) throw readError;
+        .select(`${remoteKey}, payload, updated_at`);
+      if (readError) {
+        throw new Error(`Table "${table}" read failed: ${readError.message}`);
+      }
 
-      const remoteByKey = new Map((remoteRows || []).map((row) => [String(row[remoteKey]), row]));
-      const rowsToUpsert = rows.filter((row) => {
-        const remote = remoteByKey.get(String(row[remoteKey]));
-        if (!remote) return true;
-        const incomingTime = Date.parse(row.payload.updatedAt || row.payload.createdAt || row.updated_at || '');
-        const remoteTime = Date.parse(remote.payload?.updatedAt || remote.payload?.createdAt || remote.updated_at || '');
-        return !Number.isFinite(remoteTime) || (Number.isFinite(incomingTime) && incomingTime > remoteTime);
-      });
+      if (replaceCloud) {
+        // Explicit admin wipe/restore: clear remote rows then insert local rows
+        const existingKeys = (remoteRows || []).map((r) => r[remoteKey]);
+        if (existingKeys.length > 0) {
+          const { error: delError } = await supabase.from(table).delete().in(remoteKey, existingKeys);
+          if (delError) throw new Error(`Table "${table}" clear failed: ${delError.message}`);
+        }
+        if (rows.length > 0) {
+          const { error: insError } = await supabase.from(table).upsert(rows);
+          if (insError) throw new Error(`Table "${table}" restore failed: ${insError.message}`);
+        }
+      } else {
+        const remoteByKey = new Map((remoteRows || []).map((row) => [String(row[remoteKey]), row]));
+        const hasRemoteRecords = (remoteRows || []).length > 0;
 
-      if (rowsToUpsert.length > 0) {
-        const { error: upsertError } = await supabase.from(table).upsert(rowsToUpsert);
-        if (upsertError) throw upsertError;
+        const rowsToUpsert = rows.filter((row) => {
+          const incomingMs = parseTimeMs(row);
+          const remote = remoteByKey.get(String(row[remoteKey]));
+
+          // If cloud already has real data, never upload untouched 1970 local seed defaults
+          if (!remote) {
+            if (hasRemoteRecords && incomingMs <= SEED_EPOCH_MS) return false;
+            return true;
+          }
+
+          const remoteMs = parseTimeMs(remote);
+          return incomingMs > remoteMs;
+        });
+
+        if (rowsToUpsert.length > 0) {
+          const { error: upsertError } = await supabase.from(table).upsert(rowsToUpsert);
+          if (upsertError) {
+            throw new Error(`Table "${table}" upsert failed: ${upsertError.message}`);
+          }
+        }
       }
 
       const { data: syncedRows, error: selectError } = await supabase.from(table).select('payload');
-      if (selectError) throw selectError;
-      result[localKey] = syncedRows?.map((row) => row.payload) || [];
+      if (selectError) {
+        throw new Error(`Table "${table}" select failed: ${selectError.message}`);
+      }
+      result[localKey] = (syncedRows || []).map((row) => row.payload);
     }
 
     result.syncedAt = new Date().toISOString();
     return NextResponse.json(result, { headers: NO_STORE });
   } catch (error) {
-    console.error('Cloud sync failed:', error instanceof Error ? error.message : 'unknown error');
-    return failure('Cloud sync failed. No sync success was recorded.', 503);
+    const msg = error instanceof Error ? error.message : 'Unknown database error';
+    console.error('Cloud sync failed:', msg);
+    return failure(msg, 503);
   }
 }

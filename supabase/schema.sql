@@ -1,5 +1,5 @@
--- Create the JSON payload tables used by the offline sync adapter.
--- Apply this in the Supabase SQL editor, then configure RLS for your deployment.
+-- Complete schema for Mujahid Electronic Goods (All 17 Sync Tables)
+-- Run this in Supabase SQL Editor
 
 create table if not exists meg_products (
   id bigint primary key,
@@ -73,24 +73,6 @@ create table if not exists meg_audit_logs (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists meg_products_updated_at_idx on meg_products (updated_at);
-create index if not exists meg_invoices_updated_at_idx on meg_invoices (updated_at);
-create index if not exists meg_orders_updated_at_idx on meg_orders (updated_at);
-
-alter table meg_products enable row level security;
-alter table meg_invoices enable row level security;
-alter table meg_khata enable row level security;
-alter table meg_repairs enable row level security;
-alter table meg_expenses enable row level security;
-alter table meg_raw_materials enable row level security;
-alter table meg_orders enable row level security;
-alter table meg_repair_payments enable row level security;
-alter table meg_qrs enable row level security;
-alter table meg_stock_movements enable row level security;
-alter table meg_khata_transactions enable row level security;
-alter table meg_audit_logs enable row level security;
-
-
 create table if not exists meg_customers (
   phone text primary key,
   payload jsonb not null,
@@ -115,9 +97,30 @@ create table if not exists meg_redeem_requests (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists meg_wallet_topups (
+  id bigint primary key,
+  payload jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists meg_products_updated_at_idx on meg_products (updated_at);
+create index if not exists meg_invoices_updated_at_idx on meg_invoices (updated_at);
+create index if not exists meg_orders_updated_at_idx on meg_orders (updated_at);
+
+alter table meg_products enable row level security;
+alter table meg_invoices enable row level security;
+alter table meg_khata enable row level security;
+alter table meg_repairs enable row level security;
+alter table meg_expenses enable row level security;
+alter table meg_raw_materials enable row level security;
+alter table meg_orders enable row level security;
+alter table meg_repair_payments enable row level security;
+alter table meg_qrs enable row level security;
+alter table meg_stock_movements enable row level security;
+alter table meg_khata_transactions enable row level security;
+alter table meg_audit_logs enable row level security;
 alter table meg_customers enable row level security;
 alter table meg_coupons enable row level security;
 alter table meg_review_requests enable row level security;
 alter table meg_redeem_requests enable row level security;
--- RLS is enabled with no anon/authenticated policies. The server-side service role
--- bypasses RLS only after the signed application-admin session is validated.
+alter table meg_wallet_topups enable row level security;
