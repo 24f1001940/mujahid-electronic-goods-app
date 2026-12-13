@@ -1,0 +1,55 @@
+import { NextResponse } from 'next/server';
+import { PUBLIC_INITIAL_PRODUCTS } from '@/lib/publicProducts';
+import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
+
+function publicImage(value) {
+  if (typeof value !== 'string' || value.length > 300_000) return '/product-placeholder.svg';
+  if (value === '/product-placeholder.svg') return value;
+  if (/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value)) return value;
+  if (/^\/images\/[a-z0-9/_-]+\.(?:png|jpe?g|webp|svg)$/i.test(value)) return value;
+  return '/product-placeholder.svg';
+}
+
+function toPublicProduct(row) {
+  const payload = row?.payload;
+  if (!payload || typeof payload !== 'object' || payload.isActive === false) return null;
+  const id = Number(row.id ?? payload.id);
+  const displayPrice = Number(payload.displayPrice);
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(displayPrice) || displayPrice < 0) return null;
+
+  return {
+    id,
+    slug: typeof payload.slug === 'string' ? payload.slug : String(id),
+    name: String(payload.name || 'Product').slice(0, 140),
+    hi: typeof payload.hi === 'string' ? payload.hi.slice(0, 140) : '',
+    ur: typeof payload.ur === 'string' ? payload.ur.slice(0, 140) : '',
+    category: typeof payload.category === 'string' ? payload.category.slice(0, 80) : 'Other',
+    keywords: typeof payload.keywords === 'string' ? payload.keywords.slice(0, 300) : '',
+    displayPrice,
+    warranty: typeof payload.warranty === 'string' ? payload.warranty.slice(0, 120) : 'Ask the shop',
+    available: Number(payload.stock) > 0,
+    image: publicImage(payload.image)
+  };
+}
+
+export async function GET() {
+  const headers = { 'Cache-Control': 'no-store' };
+  if (!isSharedDatabaseConfigured()) {
+    return NextResponse.json({ products: PUBLIC_INITIAL_PRODUCTS, source: 'starter-catalog' }, { headers });
+  }
+
+  try {
+    const { data, error } = await getAdminSupabase()
+      .from('meg_products')
+      .select('id, payload')
+      .order('id', { ascending: true });
+    if (error) throw error;
+    const products = (data || []).map(toPublicProduct).filter(Boolean);
+    return NextResponse.json({ products, source: 'shared-catalog' }, { headers });
+  } catch {
+    return NextResponse.json(
+      { error: 'The shared catalog is temporarily unavailable.' },
+      { status: 503, headers }
+    );
+  }
+}

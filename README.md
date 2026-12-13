@@ -26,7 +26,8 @@ and never commit `.env.local`.
 Optional values:
 
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` enable direct bill email.
-- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` enable the existing cloud-sync adapter.
+- `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` enable shared catalog, order, repair tracking, and server-side sync routes.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only. Never prefix it with `NEXT_PUBLIC_` or expose it in browser code.
 
 ## Validation
 
@@ -36,8 +37,10 @@ npm test
 npm run build
 ```
 
-The app remains usable in local/offline mode without Supabase. IndexedDB is used for local
-transactions and the browser backup screen can export the current shop data.
+The app remains usable in local/offline mode without Supabase. IndexedDB is used for trusted-device
+POS transactions and the browser backup screen can export the current shop data. Public online
+orders and cross-device repair/bill tracking require the shared Supabase configuration; when it is
+missing, the app reports that the request was not saved and offers a WhatsApp inquiry fallback.
 
 ## Important production notes
 
@@ -45,8 +48,10 @@ transactions and the browser backup screen can export the current shop data.
   variables before deployment.
 - Do not use the development database as the only copy of business records. Configure and test
   backups before handing the system to the shop.
-- Cloud sync requires matching Supabase tables and policies. A failed sync is reported rather
-  than silently marking records as synchronized.
+- Run the idempotent SQL in `supabase/schema.sql` and `supabase/migrations/` before enabling shared
+  data. RLS is enabled without anonymous policies; server routes use the server-only service role
+  after validating the signed admin cookie.
+- A failed sync is reported rather than silently marking local records as synchronized.
 - Tax is currently disabled. Invoice data is not a GST invoice unless tax configuration is
   deliberately added and verified for the business.
 - See [DEPLOYMENT.md](./DEPLOYMENT.md) for Vercel, Supabase, environment variables, and

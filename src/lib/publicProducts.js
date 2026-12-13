@@ -1,0 +1,107 @@
+// Fields in this file are safe to ship to the public storefront.
+export const PUBLIC_INITIAL_PRODUCTS = [
+  {
+    id: 1,
+    slug: 'dawat-mic-complete-set',
+    name: 'Dawat Mic Complete Set (with Leather Bag)',
+    hi: 'दावत माइक सेट (लेदर बैग के साथ)',
+    ur: 'دعوت مائیک مکمل سیٹ (لیدر بیگ)',
+    category: 'Portable PA & Mics',
+    keywords: 'dawat mic bag set tabligh markaz speaker دعوت',
+    displayPrice: 1850,
+    warranty: '6 Months Repair Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 2,
+    slug: 'ahuja-nba-15-portable-speaker-amplifier',
+    name: 'Ahuja NBA-15 Portable Speaker/Amplifier',
+    hi: 'अहूजा NBA-15 स्पीकर',
+    ur: 'اہوجا NBA-15 اسپیکر',
+    category: 'Amplifiers',
+    keywords: 'ahuja nba 15 nba-15 speaker amplifier pa system ahu nb15',
+    displayPrice: 2600,
+    warranty: '1 Year Ahuja Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 3,
+    slug: 'ajanta-olc-302-wall-clock',
+    name: 'Ajanta OLC-302 Wall Clock',
+    hi: 'अजंता दीवार घड़ी OLC-302',
+    ur: 'اجنتا وال کلاک OLC-302',
+    category: 'Clocks & Home',
+    keywords: 'ajanta olc 302 olc-302 wall clock ghadi ajn',
+    displayPrice: 1500,
+    warranty: '1 Year Machine Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 4,
+    slug: 'milton-thermos-1-litre-flask',
+    name: 'Milton Thermos 1 Litre Flask',
+    hi: 'मिल्टन थर्मस 1 लीटर',
+    ur: 'ملٹن تھرمس 1 لیٹر',
+    category: 'Appliances',
+    keywords: 'milton thermos 1l 1 litre bottle flask garam pani mil thr',
+    displayPrice: 950,
+    warranty: 'Checking Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 5,
+    slug: 'mz-vocal-microphone',
+    name: 'MZ Vocal Microphone',
+    hi: 'MZ माइक',
+    ur: 'ایم زیڈ مائیک',
+    category: 'Portable PA & Mics',
+    keywords: 'mz mic microphone vocal audio',
+    displayPrice: 600,
+    warranty: 'Checking Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 6,
+    slug: 'mic-wire-15-meter-heavy-duty',
+    name: 'Mic Wire 15 Meter (Heavy Duty)',
+    hi: 'माइक तार 15 मीटर',
+    ur: 'مائیک تار 15 میٹر',
+    category: 'Cables & Wires',
+    keywords: 'mic wire 15m 15 meter tar cable lead pandrah',
+    displayPrice: 300,
+    warranty: 'No Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 7,
+    slug: 'mic-wire-20-meter-heavy-duty',
+    name: 'Mic Wire 20 Meter (Heavy Duty)',
+    hi: 'माइक तार 20 मीटर',
+    ur: 'مائیک تار 20 میٹر',
+    category: 'Cables & Wires',
+    keywords: 'mic wire 20m 20 meter tar cable lead bees',
+    displayPrice: 400,
+    warranty: 'No Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  },
+  {
+    id: 8,
+    slug: 'boli-shaver-machine-trimmer',
+    name: 'Boli Shaver Machine / Trimmer',
+    hi: 'बोली शेवर मशीन',
+    ur: 'بولی شیور مشین',
+    category: 'Grooming',
+    keywords: 'boli shaver machine trimmer bol shv',
+    displayPrice: 320,
+    warranty: 'Checking Warranty',
+    available: true,
+    image: '/product-placeholder.svg'
+  }
+];
