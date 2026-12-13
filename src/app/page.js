@@ -6,10 +6,10 @@ import Fuse from 'fuse.js';
 import {
   Search, Mic, Sun, Moon, Lock, Unlock, Eye, EyeOff, ShoppingCart,
   Trash2, Upload, Printer, Send, Mail, Wrench,
-  Package, QrCode, Layers, ShieldCheck, Phone, MapPin, Image as ImageIcon,
+  Package, QrCode, Layers, ShieldCheck, MapPin,
   BookOpen, TrendingUp, FileText, Download, Database, History,
-  Store, Info, Compass, AlertTriangle, RotateCcw, Wallet, Award,
-  Cloud, Smartphone, ShoppingBag, X, ChevronLeft, ChevronRight,
+  Store, Info, Compass, Wallet,
+  Cloud, Smartphone, ShoppingBag, X,
   LayoutDashboard, Tag, Star, User
 } from 'lucide-react';
 import {
@@ -38,12 +38,11 @@ export default function MujahidElectronicApp() {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [priceFilter, setPriceFilter] = useState('ALL'); // 'ALL' | 'UNDER_500' | '500_1500' | 'ABOVE_1500'
   const [sortBy, setSortBy] = useState('FEATURED'); // 'FEATURED' | 'PRICE_ASC' | 'PRICE_DESC' | 'DISCOUNT'
-  const [featuredIndex, setFeaturedIndex] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState(null);
 
   // Admin & Auth State
   const [isAdmin, setIsAdmin] = useState(false);
-  const [adminTab, setAdminTab] = useState('pos');
+  const [adminTab, setAdminTab] = useState('dashboard');
   const [adminNavCollapsed, setAdminNavCollapsed] = useState(true);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
@@ -63,7 +62,7 @@ export default function MujahidElectronicApp() {
   const [currentCustomer, setCurrentCustomer] = useState(null);
   const [showCustomerModal, setShowCustomerModal] = useState(false);
 
-  // Public Website Customer Multi-Item Cart + Coupon + Wallet
+  // Public Website Cart + Coupon + Wallet + In-App Payment
   const [publicCart, setPublicCart] = useState([]);
   const [showPublicCartModal, setShowPublicCartModal] = useState(false);
   const [publicCustomerName, setPublicCustomerName] = useState('');
@@ -72,6 +71,9 @@ export default function MujahidElectronicApp() {
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [useWalletInCart, setUseWalletInCart] = useState(false);
+  const [checkoutPayMethod, setCheckoutPayMethod] = useState('UPI_ONLINE'); // 'UPI_ONLINE' | 'COD' | 'SHOP_PICKUP'
+  const [checkoutUtr, setCheckoutUtr] = useState('');
+  const [orderSuccessData, setOrderSuccessData] = useState(null);
 
   // Database Collections
   const [products, setProducts] = useState([]);
@@ -154,11 +156,15 @@ export default function MujahidElectronicApp() {
     setRedeemRequests(rd);
     if (q.length > 0 && !selectedQrId) setSelectedQrId(q[0].id);
 
-    // Refresh logged-in customer wallet balance if active
     const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('meg_customer_phone') : null;
     if (savedPhone) {
       const cust = await db.customers.where('phone').equals(savedPhone).first();
-      if (cust) setCurrentCustomer(cust);
+      if (cust) {
+        setCurrentCustomer(cust);
+        setPublicCustomerName((prev) => prev || cust.name || '');
+        setPublicCustomerPhone((prev) => prev || cust.phone || '');
+        setPublicCustomerAddress((prev) => prev || cust.address || '');
+      }
     }
   }, [selectedQrId]);
 
@@ -349,22 +355,6 @@ export default function MujahidElectronicApp() {
     return baseList;
   }, [products, searchQuery, selectedCategory, priceFilter, sortBy, isAdmin]);
 
-  const featuredProducts = useMemo(
-    () => products.filter(product => product.image).slice(0, 6),
-    [products]
-  );
-  const activeFeaturedProduct = featuredProducts.length
-    ? featuredProducts[featuredIndex % featuredProducts.length]
-    : null;
-
-  useEffect(() => {
-    if (featuredProducts.length < 2) return undefined;
-    const carouselTimer = window.setInterval(() => {
-      setFeaturedIndex(index => (index + 1) % featuredProducts.length);
-    }, 5000);
-    return () => window.clearInterval(carouselTimer);
-  }, [featuredProducts.length]);
-
   // ================= VOICE SEARCH =================
   const handleVoiceSearch = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -381,7 +371,7 @@ export default function MujahidElectronicApp() {
     recognition.onend = () => setIsListening(false);
   };
 
-  // ================= CUSTOMER AUTH, GOOGLE REVIEW ₹50 WALLET & REDEEM =================
+  // ================= CUSTOMER AUTH, PROFILE, GOOGLE REVIEW ₹50 WALLET & REDEEM =================
   const handleCustomerSignup = async ({ name, phone, email, password }) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
     if (cleanPhone.length < 10) return alert('Please enter a valid 10-digit mobile number.');
@@ -392,17 +382,19 @@ export default function MujahidElectronicApp() {
       name: name.trim(),
       phone: cleanPhone,
       email: email.trim(),
+      address: '',
       password,
       walletBalance: 0,
       createdAt: now,
       updatedAt: now
     };
-    await db.customers.add(customer);
+    const id = await db.customers.add(customer);
+    const saved = { ...customer, id };
     localStorage.setItem('meg_customer_phone', cleanPhone);
-    setCurrentCustomer(customer);
-    setPublicCustomerName(customer.name);
-    setPublicCustomerPhone(customer.phone);
-    alert('✅ Account created! Leave a Google Maps review to earn ₹50 in your wallet.');
+    setCurrentCustomer(saved);
+    setPublicCustomerName(saved.name);
+    setPublicCustomerPhone(saved.phone);
+    alert('✅ Account created! Leave a Google Maps review in your Wallet tab to earn ₹50.');
     await refreshAllData();
   };
 
@@ -414,9 +406,27 @@ export default function MujahidElectronicApp() {
     }
     localStorage.setItem('meg_customer_phone', cleanPhone);
     setCurrentCustomer(cust);
-    setPublicCustomerName(cust.name);
-    setPublicCustomerPhone(cust.phone);
+    setPublicCustomerName(cust.name || '');
+    setPublicCustomerPhone(cust.phone || '');
+    setPublicCustomerAddress(cust.address || '');
     setShowCustomerModal(false);
+  };
+
+  const handleUpdateCustomerProfile = async ({ name, email, address }) => {
+    if (!currentCustomer) return;
+    const updated = {
+      ...currentCustomer,
+      name: name.trim() || currentCustomer.name,
+      email: email.trim(),
+      address: address.trim(),
+      updatedAt: new Date().toISOString()
+    };
+    await db.customers.update(currentCustomer.id, updated);
+    setCurrentCustomer(updated);
+    setPublicCustomerName(updated.name);
+    setPublicCustomerAddress(updated.address);
+    alert('✅ Profile saved!');
+    await refreshAllData();
   };
 
   const handleCustomerLogout = () => {
@@ -458,23 +468,18 @@ export default function MujahidElectronicApp() {
     alert(`✅ Redeem request for ₹${currentCustomer.walletBalance} to ${upiId.trim()} submitted!`);
   };
 
-  // ================= PUBLIC CUSTOMER MULTI-ITEM CART + COUPON + WALLET =================
+  // ================= PUBLIC CART + IN-APP PAYMENT CHECKOUT (NO WHATSAPP!) =================
   const addToPublicCart = (prod) => {
     setPublicCart(prev => {
       const exists = prev.find(i => i.id === prod.id);
-      const requestedQty = (exists?.qty || 0) + 1;
-      const availableStock = Number(prod.stock) || 0;
-      if (requestedQty > availableStock) {
-        alert(
-          availableStock > 0
-            ? `Only ${availableStock} unit${availableStock === 1 ? '' : 's'} of "${prod.name}" are currently available.`
-            : `"${prod.name}" is currently unavailable.`
-        );
-        return prev;
-      }
-      if (exists) return prev.map(i => i.id === prod.id ? { ...i, qty: requestedQty } : i);
+      if (exists) return prev.map(i => i.id === prod.id ? { ...i, qty: i.qty + 1 } : i);
       return [...prev, { ...prod, qty: 1 }];
     });
+  };
+
+  const handlePublicBuyNow = (prod) => {
+    addToPublicCart(prod);
+    setShowPublicCartModal(true);
   };
 
   const publicCartSubtotal = publicCart.reduce((sum, i) => sum + i.qty * i.displayPrice, 0);
@@ -507,41 +512,39 @@ export default function MujahidElectronicApp() {
     setAppliedCoupon(found);
   };
 
-  const handlePublicBuyNow = (prod) => {
-    if ((Number(prod.stock) || 0) < 1) {
-      alert(`"${prod.name}" is currently unavailable. Please contact us for availability.`);
-      return;
-    }
-    const message = `Salam! I want to buy *${prod.name}* (Price: ₹${prod.displayPrice}).`;
-    window.open(`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent(message)}`, '_blank');
-  };
-
-  const sendPublicCartToWhatsApp = async () => {
+  const handlePlaceDirectOrder = async () => {
     if (publicCart.length === 0) return;
     const finalName = (publicCustomerName || currentCustomer?.name || '').trim();
     const finalPhone = (publicCustomerPhone || currentCustomer?.phone || '').trim();
+    const finalAddr = (publicCustomerAddress || currentCustomer?.address || '').trim();
     if (!finalName || !finalPhone) {
-      alert('Please enter your name and mobile number before placing the order.');
-      return;
+      return alert('Please enter your Name and Mobile Number to place the order.');
     }
+    if (checkoutPayMethod === 'UPI_ONLINE' && !checkoutUtr.trim()) {
+      return alert('Please scan the UPI QR code and enter the 12-digit UTR / Reference No., or choose Cash on Delivery / Pay at Shop.');
+    }
+
     const now = new Date();
     const orderNo = `ORD-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${now.getTime().toString().slice(-6)}`;
     const order = {
       orderNo,
       customerName: finalName,
       customerPhone: finalPhone,
-      address: publicCustomerAddress.trim(),
+      address: finalAddr,
       items: publicCart.map(({ id, name, qty, displayPrice }) => ({ id, name, qty, displayPrice })),
       subtotal: publicCartSubtotal,
       couponCode: appliedCoupon?.code || '',
       couponDiscount,
       walletUsed: walletDiscount,
       total: publicCartFinalTotal,
+      paymentMethod: checkoutPayMethod,
+      paymentUtr: checkoutPayMethod === 'UPI_ONLINE' ? checkoutUtr.trim() : '',
       status: 'NEW',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
     };
+
     await db.orders.add(order);
 
     if (walletDiscount > 0 && currentCustomer) {
@@ -549,25 +552,13 @@ export default function MujahidElectronicApp() {
       await db.customers.update(currentCustomer.id, { walletBalance: updatedBal, updatedAt: now.toISOString() });
     }
 
-    let msg = `Assalamu Alaikum *${SHOP_CONFIG.name} (${SHOP_CONFIG.brand})*!\n`;
-    msg += `Order No: *${orderNo}*\n`;
-    msg += `--------------------------------\n`;
-    publicCart.forEach((item, idx) => {
-      msg += `${idx + 1}. *${item.name}* (${item.qty} x ₹${item.displayPrice}) = *₹${item.qty * item.displayPrice}*\n`;
-    });
-    msg += `--------------------------------\n`;
-    if (couponDiscount > 0) msg += `Coupon (${appliedCoupon.code}): -₹${couponDiscount}\n`;
-    if (walletDiscount > 0) msg += `Wallet Applied: -₹${walletDiscount}\n`;
-    msg += `*FINAL ORDER TOTAL: ₹${publicCartFinalTotal}*\n`;
-    msg += `Customer: ${finalName} (${finalPhone})\n`;
-    if (publicCustomerAddress) msg += `Address / Note: ${publicCustomerAddress}\n`;
-    window.open(`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent(msg)}`, '_blank');
-
     setPublicCart([]);
     setAppliedCoupon(null);
     setCouponInput('');
     setUseWalletInCart(false);
+    setCheckoutUtr('');
     setShowPublicCartModal(false);
+    setOrderSuccessData(order);
     await refreshAllData();
   };
 
@@ -685,21 +676,6 @@ export default function MujahidElectronicApp() {
   };
 
   // ================= RAW MATERIALS & KIT ASSEMBLY =================
-  const handleAddRawMaterial = async (e) => {
-    e.preventDefault();
-    if (!newRaw.name) return alert('Enter Raw Material / Spare Part Name!');
-    await db.rawMaterials.add({
-      name: newRaw.name,
-      stock: Number(newRaw.stock) || 0,
-      unitCost: Number(newRaw.unitCost) || 0,
-      qtyPerKit: Number(newRaw.qtyPerKit) || 1,
-      updatedAt: new Date().toISOString()
-    });
-    setNewRaw({ name: '', stock: '', unitCost: '', qtyPerKit: '1' });
-    await refreshAllData();
-    scheduleAutoSync();
-  };
-
   const handleAssembleDawatKit = async () => {
     const kitsToBuild = Number(prompt('How many complete "Dawat Mic Sets" do you want to assemble?', '1')) || 0;
     if (kitsToBuild <= 0) return;
@@ -796,12 +772,6 @@ export default function MujahidElectronicApp() {
     upiId: '9625035483@ybl',
     customQrImage: ''
   };
-
-  const dynamicQrUrl = activeQr.customQrImage
-    ? activeQr.customQrImage
-    : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-        `upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(activeQr.name)}&am=${paidAmount > 0 ? paidAmount : finalPayable}&cu=INR`
-      )}`;
 
   // ================= SAVE INVOICE + KHATA LEDGER =================
   const saveInvoiceToDb = async () => {
@@ -1050,14 +1020,12 @@ export default function MujahidElectronicApp() {
   const todayTotalSales = todayInvoices.reduce((s, i) => s + (i.finalPayable || 0), 0);
   const todayCashCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.cash ?? (i.paymentMode === 'CASH' ? i.paidAmount || 0 : 0)), 0);
   const todayUpiCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.upi ?? (i.paymentMode === 'UPI' ? i.paidAmount || 0 : 0)), 0);
-  const todayUdhaarGiven = todayInvoices.reduce((s, i) => s + (i.udhaarAmount || 0), 0);
   const todayTotalExpenses = todayExpensesList.reduce((s, e) => s + (e.amount || 0), 0);
   const netCashInGalla = todayCashCollected - todayTotalExpenses;
   const todayNetProfit = todayInvoices.reduce((s, i) => s + (i.secretProfit || 0), 0) - todayTotalExpenses;
   const totalMarketUdhaarPending = khataList.reduce((s, k) => s + (k.totalUdhaar || 0), 0);
   const lowStockProducts = products.filter(product => Number(product.stock) <= 3);
   const pendingRepairs = repairs.filter(repair => !['Delivered', 'Collected', 'Completed'].includes(repair.status));
-  const recentInvoices = invoices.slice(0, 5);
   const pendingWalletActions = reviewRequests.filter(r => r.status === 'PENDING').length + redeemRequests.filter(r => r.status === 'PENDING').length;
 
   // ================= BACKUP, RESTORE & FACTORY RESET =================
@@ -1315,7 +1283,7 @@ export default function MujahidElectronicApp() {
                 className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-cyan-500/10 text-cyan-500 border border-cyan-500/30 flex items-center gap-1.5 cursor-pointer"
               >
                 <User className="w-3.5 h-3.5" />
-                {currentCustomer ? `${currentCustomer.name.split(' ')[0]} (₹${currentCustomer.walletBalance || 0})` : 'Login / Wallet'}
+                {currentCustomer ? `${currentCustomer.name.split(' ')[0]} (₹${currentCustomer.walletBalance || 0})` : 'Profile / Login'}
               </button>
             )}
 
@@ -1450,7 +1418,7 @@ export default function MujahidElectronicApp() {
                     <Star className="w-7 h-7 text-amber-400 fill-amber-400 shrink-0" />
                     <div>
                       <p className="font-black text-sm sm:text-base">Get ₹50 Cashback in Your Shop Wallet!</p>
-                      <p className="text-xs text-emerald-100">Review Mujahid Electronic Goods on Google Maps, verify in your account & use ₹50 in Cart or Redeem via UPI.</p>
+                      <p className="text-xs text-emerald-100">Review Mujahid Electronic Goods on Google Maps, verify in your profile & use ₹50 in Cart or Redeem via UPI.</p>
                     </div>
                   </div>
                   <button
@@ -1461,7 +1429,7 @@ export default function MujahidElectronicApp() {
                   </button>
                 </div>
 
-                {/* Product Grid with MRP Strikethrough, % Off & Click-to-View Detail */}
+                {/* Product Grid (NO STOCK SHOWN TO CUSTOMERS) */}
                 <div className="catalog-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                   {!isCatalogReady ? (
                     Array.from({ length: 4 }, (_, index) => (
@@ -1604,7 +1572,7 @@ export default function MujahidElectronicApp() {
           </>
         )}
 
-        {/* ==================== VIEW 2: PROTECTED ADMIN SUITE (SCROLL GAP FIXED!) ==================== */}
+        {/* ==================== VIEW 2: PROTECTED ADMIN SUITE ==================== */}
         {isAdmin && (
           <div className="admin-suite">
 
@@ -1654,13 +1622,13 @@ export default function MujahidElectronicApp() {
                       key={t.id}
                       onClick={() => selectAdminTab(t.id)}
                       aria-current={adminTab === t.id ? 'page' : undefined}
-                      className={`admin-nav-item px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                      className={`admin-nav-item px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer ${
                         adminTab === t.id
                           ? 'bg-cyan-500 text-slate-950 shadow'
                           : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" /> {t.label}
+                      <Icon className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{t.label}</span>
                     </button>
                   );
                 })}
@@ -1681,7 +1649,7 @@ export default function MujahidElectronicApp() {
               </div>
             </div>
 
-            {/* RIGHT MAIN CONTENT WRAPPER (FIXES THE BLANK SCROLL GAP!) */}
+            {/* RIGHT MAIN CONTENT WRAPPER */}
             <div className="admin-main-content space-y-5 min-w-0">
 
               {/* Admin Search Bar */}
@@ -1793,7 +1761,7 @@ export default function MujahidElectronicApp() {
                       <div className="px-2 py-1.5 rounded bg-red-500/20 text-red-400 font-black">Due: ₹{udhaarAmount}</div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <button onClick={handleSaveAndWhatsApp} className="bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">💬 WhatsApp</button>
+                      <button onClick={handleSaveAndWhatsApp} className="bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">💬 WhatsApp Bill</button>
                       <button onClick={handleSaveAndEmail} className="bg-blue-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">📧 Email</button>
                       <button onClick={handleSaveAndPDF} className="bg-purple-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">📄 PDF</button>
                       <button onClick={() => window.print()} className="bg-slate-700 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">🖨️ Print</button>
@@ -1805,17 +1773,10 @@ export default function MujahidElectronicApp() {
               {/* TAB: COUPONS & GOOGLE REVIEW ₹50 WALLET APPROVALS */}
               {adminTab === 'coupons' && (
                 <div className="space-y-6">
-                  {/* Coupons Manager */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     <form onSubmit={handleAddCoupon} className="lg:col-span-5 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                       <h3 className="font-black text-base flex items-center gap-2"><Tag className="w-4 h-4 text-emerald-500" /> Create Coupon Code</h3>
-                      <input
-                        type="text"
-                        placeholder="Coupon Code (e.g. EID15, DAWAT10)"
-                        value={newCoupon.code}
-                        onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs uppercase font-bold"
-                      />
+                      <input type="text" placeholder="Coupon Code (e.g. EID15)" value={newCoupon.code} onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs uppercase font-bold" />
                       <div className="grid grid-cols-3 gap-2">
                         <select value={newCoupon.type} onChange={(e) => setNewCoupon({ ...newCoupon, type: e.target.value })} className="px-2 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold">
                           <option value="PERCENT">% Off</option>
@@ -1835,18 +1796,12 @@ export default function MujahidElectronicApp() {
                             <span className="font-black text-emerald-500 text-sm">{c.code}</span>
                             <p className="text-slate-400">{c.type === 'PERCENT' ? `${c.value}% OFF` : `₹${c.value} FLAT OFF`} · Min Order ₹{c.minOrder}</p>
                           </div>
-                          <button
-                            onClick={async () => { await db.coupons.delete(c.id); await refreshAllData(); scheduleAutoSync(); }}
-                            className="text-red-400 hover:text-red-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <button onClick={async () => { await db.coupons.delete(c.id); await refreshAllData(); scheduleAutoSync(); }} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  {/* Google Maps Review ₹50 Verification Queue */}
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                     <h3 className="font-black text-base flex items-center gap-2"><Star className="w-4 h-4 text-amber-400" /> Google Maps Review Verification (₹50 Wallet Credit)</h3>
                     {reviewRequests.length === 0 ? (
@@ -1867,7 +1822,6 @@ export default function MujahidElectronicApp() {
                     ))}
                   </div>
 
-                  {/* Wallet UPI Redeem Requests */}
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
                     <h3 className="font-black text-base flex items-center gap-2"><Wallet className="w-4 h-4 text-cyan-400" /> Customer Wallet Redeem Requests (UPI Payout)</h3>
                     {redeemRequests.length === 0 ? (
@@ -1890,7 +1844,7 @@ export default function MujahidElectronicApp() {
                 </div>
               )}
 
-              {/* TAB: STOCK (NO MORE BLANK GAP + MULTI-IMAGE + MRP) */}
+              {/* TAB: STOCK */}
               {adminTab === 'stock' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                   <form onSubmit={handleAddProduct} className="lg:col-span-4 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5 h-fit">
@@ -1899,16 +1853,15 @@ export default function MujahidElectronicApp() {
                     <input type="text" placeholder="Category" value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input type="text" placeholder="Search Tags (ahu, nb15, tar)" value={newProd.keywords} onChange={(e) => setNewProd({ ...newProd, keywords: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="number" placeholder="Selling Price ₹ (e.g. 1500)" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
-                      <input type="number" placeholder="MRP ₹ (e.g. 2000)" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="Selling Price ₹" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
+                      <input type="number" placeholder="MRP ₹" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <input type="number" placeholder="Min ₹" value={newProd.minPrice} onChange={(e) => setNewProd({ ...newProd, minPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       <input type="number" placeholder="Cost ₹" value={newProd.costPrice} onChange={(e) => setNewProd({ ...newProd, costPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       <input type="number" placeholder="Stock Qty" value={newProd.stock} onChange={(e) => setNewProd({ ...newProd, stock: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
-                    <textarea rows={2} placeholder="Product Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-
+                    <textarea rows={2} placeholder="Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="p-3 rounded-xl border border-dashed border-slate-500 text-center">
                       <label className="cursor-pointer flex flex-col items-center text-xs text-emerald-500 font-bold">
                         <Upload className="w-4 h-4 mb-1" />
@@ -1929,7 +1882,6 @@ export default function MujahidElectronicApp() {
                       </label>
                       {newProd.images?.length > 0 && <p className="text-[11px] text-emerald-400 mt-1">✓ {newProd.images.length} photo(s) ready</p>}
                     </div>
-
                     <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Product</button>
                   </form>
 
@@ -1977,6 +1929,7 @@ export default function MujahidElectronicApp() {
                       <div>
                         <p className="font-black text-emerald-500">{order.orderNo}</p>
                         <p className="font-bold">{order.customerName} ({order.customerPhone})</p>
+                        <p className="text-slate-400">Payment: <b>{order.paymentMethod || 'Online'}</b> {order.paymentUtr ? `· UTR: ${order.paymentUtr}` : ''}</p>
                         {order.couponCode && <p className="text-emerald-400">Coupon {order.couponCode}: -₹{order.couponDiscount}</p>}
                         {order.walletUsed > 0 && <p className="text-amber-400">Wallet Used: -₹{order.walletUsed}</p>}
                       </div>
@@ -2102,7 +2055,7 @@ export default function MujahidElectronicApp() {
         )}
       </main>
 
-      {/* ==================== PRODUCT DETAIL MODAL (MULTI-IMAGE + SIMILAR PRODUCTS) ==================== */}
+      {/* ==================== PRODUCT DETAIL MODAL ==================== */}
       <ProductDetailModal
         product={selectedProduct}
         allProducts={products}
@@ -2113,29 +2066,31 @@ export default function MujahidElectronicApp() {
         getProductName={getProductName}
       />
 
-      {/* ==================== CUSTOMER AUTH & ₹50 WALLET MODAL ==================== */}
+      {/* ==================== CUSTOMER PROFILE, ORDERS & ₹50 WALLET MODAL ==================== */}
       {showCustomerModal && (
         <CustomerAuthWalletModal
           customer={currentCustomer}
+          customerOrders={orders.filter(o => currentCustomer && o.customerPhone === currentCustomer.phone)}
           onClose={() => setShowCustomerModal(false)}
           onLogin={handleCustomerLogin}
           onSignup={handleCustomerSignup}
+          onUpdateProfile={handleUpdateCustomerProfile}
           onLogout={handleCustomerLogout}
           onSubmitGoogleReview={handleSubmitGoogleReview}
           onRequestRedeem={handleRequestRedeem}
         />
       )}
 
-      {/* ==================== PUBLIC CART MODAL (WITH COUPON & WALLET) ==================== */}
+      {/* ==================== PUBLIC CART & IN-APP PAYMENT MODAL (NO WHATSAPP!) ==================== */}
       {showPublicCartModal && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3.5 my-auto">
             <div className="flex justify-between items-center border-b border-slate-700 pb-3">
-              <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-500" /> Your Order Bag</h3>
+              <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-500" /> Checkout & Payment</h3>
               <button onClick={() => setShowPublicCartModal(false)} className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto">
+            <div className="space-y-2 max-h-40 overflow-y-auto">
               {publicCart.map((item) => (
                 <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/50 flex justify-between items-center text-xs">
                   <div>
@@ -2165,7 +2120,7 @@ export default function MujahidElectronicApp() {
               <p className="text-xs text-emerald-400 font-bold">✓ Coupon {appliedCoupon.code} applied (-₹{couponDiscount})</p>
             )}
 
-            {/* Wallet Option in Cart */}
+            {/* Wallet Option */}
             <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/50 flex items-center justify-between text-xs">
               {currentCustomer ? (
                 <label className="flex items-center gap-2 cursor-pointer font-bold">
@@ -2186,18 +2141,87 @@ export default function MujahidElectronicApp() {
               {walletDiscount > 0 && <span className="text-emerald-400 font-black">-₹{walletDiscount}</span>}
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-slate-700">
-              <input type="text" placeholder="Your Name" value={publicCustomerName} onChange={(e) => setPublicCustomerName(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-              <input type="tel" placeholder="Mobile Number" value={publicCustomerPhone} onChange={(e) => setPublicCustomerPhone(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-              <input type="text" placeholder="Address / Note (Optional)" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-              <div className="flex justify-between items-center text-base font-black pt-1">
-                <span>Final Total:</span>
-                <span className="text-emerald-500">₹{publicCartFinalTotal}</span>
-              </div>
-              <button onClick={sendPublicCartToWhatsApp} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">
-                💬 Send Complete Order on WhatsApp
-              </button>
+            {/* Customer Details */}
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" placeholder="Your Name" value={publicCustomerName} onChange={(e) => setPublicCustomerName(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+              <input type="tel" placeholder="Mobile Number" value={publicCustomerPhone} onChange={(e) => setPublicCustomerPhone(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
             </div>
+            <input type="text" placeholder="Delivery Address / Note" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+
+            {/* Payment Method Selector (No WhatsApp!) */}
+            <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/50 space-y-2 text-xs">
+              <p className="font-bold">Select Payment Method:</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'UPI_ONLINE', label: '📱 UPI QR' },
+                  { id: 'COD', label: '💵 Cash on Delivery' },
+                  { id: 'SHOP_PICKUP', label: '🏪 Pay at Shop' }
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setCheckoutPayMethod(m.id)}
+                    className={`py-2 px-1 rounded-xl font-bold text-[11px] border cursor-pointer ${
+                      checkoutPayMethod === m.id
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {checkoutPayMethod === 'UPI_ONLINE' && (
+                <div className="bg-white dark:bg-slate-800 p-2.5 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(`upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${publicCartFinalTotal}&cu=INR`)}`}
+                    alt="Shop UPI QR"
+                    className="w-20 h-20 rounded bg-white p-1 border shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <p className="font-bold text-emerald-500">Scan & Pay ₹{publicCartFinalTotal}</p>
+                    <p className="text-[10px] text-slate-400">UPI: {activeQr.upiId}</p>
+                    <input
+                      type="text"
+                      placeholder="Enter 12-digit UTR / Ref No."
+                      value={checkoutUtr}
+                      onChange={(e) => setCheckoutUtr(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-600 text-xs outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-between items-center text-base font-black pt-1">
+              <span>Final Total:</span>
+              <span className="text-emerald-500">₹{publicCartFinalTotal}</span>
+            </div>
+
+            <button
+              onClick={handlePlaceDirectOrder}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer"
+            >
+              ✅ Confirm & Place Order (₹{publicCartFinalTotal})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== ORDER CONFIRMATION POPUP ==================== */}
+      {orderSuccessData && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full border border-emerald-500/40 shadow-2xl text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-2xl">✓</div>
+            <h3 className="font-black text-lg">Order Placed Successfully!</h3>
+            <p className="text-xs text-slate-400">
+              Order No: <b className="text-emerald-400">{orderSuccessData.orderNo}</b><br />
+              Total: <b>₹{orderSuccessData.total}</b> ({orderSuccessData.paymentMethod})
+            </p>
+            <button onClick={() => setOrderSuccessData(null)} className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+              Continue Shopping
+            </button>
           </div>
         </div>
       )}

@@ -2,7 +2,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, ShieldCheck, Star, Wallet, Gift, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  X, ShieldCheck, Star, Wallet, Gift, MapPin,
+  ChevronLeft, ChevronRight, User, ShoppingBag, CheckCircle2
+} from 'lucide-react';
 import { SHOP_CONFIG } from '@/lib/db';
 
 export function getPricingMeta(prod) {
@@ -42,6 +45,7 @@ export function ProductDetailModal({
 
         <div className="overflow-y-auto p-5 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Multi-Image Gallery */}
             <div className="space-y-3">
               <div className="relative h-64 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <img src={gallery[activeImgIdx] || product.image} alt={product.name} className="w-full h-full object-contain" />
@@ -85,6 +89,7 @@ export function ProductDetailModal({
               )}
             </div>
 
+            {/* Product Details (No Stock Shown to Customers) */}
             <div className="flex flex-col justify-between space-y-4">
               <div className="space-y-3">
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-snug">
@@ -101,15 +106,15 @@ export function ProductDetailModal({
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1">Inclusive of all shop quality checks</p>
+                  <p className="text-[11px] text-slate-400 mt-1">Inclusive of shop quality testing</p>
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
                     <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
                   </span>
-                  <span className={`px-2.5 py-1 rounded-lg font-bold ${product.stock > 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
-                    {product.stock > 0 ? `In Stock (${product.stock} available)` : 'Out of Stock'}
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Genuine Product
                   </span>
                 </div>
 
@@ -127,10 +132,10 @@ export function ProductDetailModal({
                   + Add to Cart
                 </button>
                 <button
-                  onClick={() => onBuyNow(product)}
+                  onClick={() => { onClose(); onBuyNow(product); }}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
                 >
-                  Buy on WhatsApp
+                  Buy Now →
                 </button>
               </div>
             </div>
@@ -168,28 +173,38 @@ export function ProductDetailModal({
 
 export function CustomerAuthWalletModal({
   customer,
+  customerOrders = [],
   onClose,
   onLogin,
   onSignup,
+  onUpdateProfile,
   onLogout,
   onSubmitGoogleReview,
   onRequestRedeem
 }) {
   const [mode, setMode] = useState('login');
+  const [profileTab, setProfileTab] = useState('profile'); // 'profile' | 'orders' | 'wallet'
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  // Profile Edit State
+  const [editName, setEditName] = useState(customer?.name || '');
+  const [editEmail, setEditEmail] = useState(customer?.email || '');
+  const [editAddress, setEditAddress] = useState(customer?.address || '');
+
+  // Wallet & Review State
   const [reviewerName, setReviewerName] = useState(customer?.name || '');
   const [redeemUpi, setRedeemUpi] = useState('');
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 my-auto">
         <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="font-black text-lg flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-500" />
-            {customer ? `Hi, ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
+            <User className="w-5 h-5 text-emerald-500" />
+            {customer ? `My Profile — ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
           </h3>
           <button onClick={onClose} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
         </div>
@@ -206,13 +221,13 @@ export function CustomerAuthWalletModal({
             {mode === 'signup' && (
               <input type="text" required placeholder="Full Name" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             )}
-            <input type="tel" required placeholder="Mobile Number" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
+            <input type="tel" required placeholder="10-Digit Mobile Number" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             {mode === 'signup' && (
               <input type="email" placeholder="Email (Optional)" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             )}
             <input type="password" required placeholder="Password / PIN" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs cursor-pointer">
-              {mode === 'login' ? 'Login to Account & Wallet' : 'Sign Up & Get Wallet'}
+              {mode === 'login' ? 'Login to Profile & Wallet' : 'Sign Up & Get Account'}
             </button>
             <button type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')} className="w-full text-xs text-emerald-500 font-bold py-1 cursor-pointer">
               {mode === 'login' ? 'New customer? Create an account' : 'Already have an account? Login'}
@@ -220,47 +235,112 @@ export function CustomerAuthWalletModal({
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex justify-between items-center">
-              <div>
-                <p className="text-xs text-emerald-100">Available Wallet Balance</p>
-                <p className="text-3xl font-black mt-0.5">₹{customer.walletBalance || 0}</p>
-              </div>
-              <Gift className="w-10 h-10 text-emerald-200 opacity-80" />
+            {/* Customer Profile Tabs */}
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-xs font-bold">
+              <button onClick={() => setProfileTab('profile')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'profile' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+                👤 Profile
+              </button>
+              <button onClick={() => setProfileTab('orders')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'orders' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+                🛍️ Orders ({customerOrders.length})
+              </button>
+              <button onClick={() => setProfileTab('wallet')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wallet' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+                💰 Wallet (₹{customer.walletBalance || 0})
+              </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-black text-amber-400">
-                <Star className="w-4 h-4 fill-amber-400" /> Earn ₹50 in Wallet — Google Maps Review
-              </div>
-              <p className="text-[11px] text-slate-400">
-                1. Leave a review for <b>Mujahid Electronic Goods</b> on Google Maps.<br />
-                2. Enter your Google Reviewer Name below. Once verified by our shop, <b>₹50</b> will be added to your wallet!
-              </p>
-              <a
-                href="https://www.google.com/maps/search/?api=1&query=Mujahid+Electronic+Goods+Kanhaiya+Market+Hazrat+Nizamuddin+Delhi"
-                target="_blank"
-                rel="noreferrer"
-                className="w-full bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5"
-              >
-                <MapPin className="w-3.5 h-3.5" /> Open Google Maps to Write Review
-              </a>
-              <div className="flex gap-2">
-                <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
-                <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
-                  Submit
-                </button>
-              </div>
-            </div>
-
-            {(customer.walletBalance || 0) >= 50 && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
-                <p className="text-xs font-bold">Withdraw / Redeem Wallet to UPI</p>
-                <div className="flex gap-2">
-                  <input type="text" placeholder="Enter your UPI ID (e.g. name@ybl)" value={redeemUpi} onChange={(e) => setRedeemUpi(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
-                  <button onClick={() => onRequestRedeem(redeemUpi)} className="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
-                    Redeem ₹{customer.walletBalance}
+            {/* TAB 1: PROFILE INFO */}
+            {profileTab === 'profile' && (
+              <div className="space-y-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-bold">Full Name</label>
+                    <input value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-bold">Mobile Number (Verified)</label>
+                    <input value={customer.phone} disabled className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-bold">Email</label>
+                    <input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="your@email.com" className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase font-bold">Saved Delivery Address</label>
+                    <textarea rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="House No, Street, Area, City..." className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                  </div>
+                  <button
+                    onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })}
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer"
+                  >
+                    Save Profile Changes
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* TAB 2: MY ORDERS HISTORY */}
+            {profileTab === 'orders' && (
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {customerOrders.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-8">You haven&apos;t placed any orders yet.</p>
+                ) : customerOrders.map((ord) => (
+                  <div key={ord.id || ord.orderNo} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <span className="font-black text-emerald-500">{ord.orderNo}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 font-bold text-[10px]">{ord.status}</span>
+                    </div>
+                    <p className="text-slate-400 text-[11px]">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
+                    <div className="flex justify-between items-center pt-1 border-t border-slate-200 dark:border-slate-700">
+                      <span className="text-[11px] text-slate-400">Payment: <b>{ord.paymentMethod || 'Online'}</b></span>
+                      <span className="font-black text-sm">₹{ord.total}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* TAB 3: WALLET & ₹50 GOOGLE REVIEW */}
+            {profileTab === 'wallet' && (
+              <div className="space-y-3.5">
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex justify-between items-center">
+                  <div>
+                    <p className="text-xs text-emerald-100">Available Wallet Balance</p>
+                    <p className="text-3xl font-black mt-0.5">₹{customer.walletBalance || 0}</p>
+                  </div>
+                  <Gift className="w-10 h-10 text-emerald-200 opacity-80" />
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-amber-400">
+                    <Star className="w-4 h-4 fill-amber-400" /> Earn ₹50 — Google Maps Review
+                  </div>
+                  <a
+                    href="https://www.google.com/maps/search/?api=1&query=Mujahid+Electronic+Goods+Kanhaiya+Market+Hazrat+Nizamuddin+Delhi"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <MapPin className="w-3.5 h-3.5" /> Open Google Maps to Write Review
+                  </a>
+                  <div className="flex gap-2">
+                    <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
+                    <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                      Submit
+                    </button>
+                  </div>
+                </div>
+
+                {(customer.walletBalance || 0) >= 50 && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <p className="text-xs font-bold">Redeem Wallet to UPI</p>
+                    <div className="flex gap-2">
+                      <input type="text" placeholder="Enter your UPI ID (e.g. name@ybl)" value={redeemUpi} onChange={(e) => setRedeemUpi(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
+                      <button onClick={() => onRequestRedeem(redeemUpi)} className="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                        Redeem ₹{customer.walletBalance}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
