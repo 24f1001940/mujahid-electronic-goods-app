@@ -20,7 +20,8 @@ const TABLES = [
   ['meg_customers', 'customers', 'phone'],
   ['meg_coupons', 'coupons', 'code'],
   ['meg_review_requests', 'reviewRequests', 'id'],
-  ['meg_redeem_requests', 'redeemRequests', 'id']
+  ['meg_redeem_requests', 'redeemRequests', 'id'],
+  ['meg_wallet_topups', 'walletTopups', 'id']
 ];
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;

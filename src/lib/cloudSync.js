@@ -144,7 +144,13 @@ export async function syncDeviceWithCloud() {
         id: rd.id,
         payload: rd,
         updated_at: rd.updatedAt || rd.createdAt || new Date().toISOString()
+      })),
+      walletTopups: walletTopups.map((wt) => ({
+        id: wt.id,
+        payload: wt,
+        updated_at: wt.updatedAt || wt.createdAt || new Date().toISOString()
       }))
+      
     };
 
     const response = await fetch('/api/cloud-sync', {
@@ -177,7 +183,8 @@ export async function syncDeviceWithCloud() {
       customers: db.customers,
       coupons: db.coupons,
       reviewRequests: db.reviewRequests,
-      redeemRequests: db.redeemRequests
+      redeemRequests: db.redeemRequests,
+      walletTopups: db.walletTopups
     };
     for (const [key, localTable] of Object.entries(localTables)) {
       if (result[key]?.length > 0) await localTable.bulkPut(result[key]);
@@ -192,7 +199,9 @@ export async function syncDeviceWithCloud() {
       db.khataTransactions.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' }),
       db.auditLogs.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' }),
       db.orders.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' }),
-      db.repairPayments.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' })
+      db.repairPayments.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' }),
+      db.redeemRequests.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' }),
+      db.walletTopups.where('syncStatus').equals('PENDING_SYNC').modify({ syncStatus: 'SYNCED' })
     ]);
 
     return {

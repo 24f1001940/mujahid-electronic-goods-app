@@ -63,6 +63,25 @@ db.version(4).stores({
   reviewRequests: '++id, customerPhone, reviewerName, status, createdAt, updatedAt',
   redeemRequests: '++id, customerPhone, upiId, amount, status, createdAt, updatedAt'
 });
+db.version(5).stores({
+  products: '++id, name, category, itemType, syncStatus, updatedAt, isActive',
+  invoices: '++id, &invoiceNo, customerName, customerPhone, customerEmail, dateOnly, dateKey, udhaarAmount, syncStatus, updatedAt',
+  khata: '++id, &customerPhone, customerName, customerEmail, totalUdhaar, updatedAt',
+  repairs: '++id, &tokenNo, customerPhone, status, syncStatus, updatedAt',
+  expenses: '++id, title, amount, category, dateOnly, dateKey, createdAt, updatedAt, syncStatus',
+  qrs: '++id, name, upiId',
+  rawMaterials: '++id, name, stock, unitCost, qtyPerKit, updatedAt',
+  stockMovements: '++id, productId, type, referenceId, createdAt, syncStatus',
+  khataTransactions: '++id, customerPhone, type, invoiceNo, createdAt, syncStatus',
+  auditLogs: '++id, action, entityType, entityId, createdAt, syncStatus',
+  orders: '++id, &orderNo, customerPhone, status, createdAt, updatedAt, syncStatus',
+  repairPayments: '++id, tokenNo, type, createdAt, syncStatus',
+  customers: '++id, &phone, email, name, walletBalance, createdAt, updatedAt',
+  coupons: '++id, &code, type, value, minOrder, active, updatedAt',
+  reviewRequests: '++id, customerPhone, reviewerName, status, createdAt, updatedAt',
+  redeemRequests: '++id, customerPhone, upiId, amount, status, createdAt, updatedAt',
+  walletTopups: '++id, customerPhone, amount, utr, status, createdAt, updatedAt'
+});
 
 export const SHOP_CONFIG = {
   name: 'MUJAHID ELECTRONIC GOODS',

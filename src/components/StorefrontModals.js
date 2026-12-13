@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import {
   X, ShieldCheck, Star, Wallet, Gift, MapPin,
-  ChevronLeft, ChevronRight, User, ShoppingBag, CheckCircle2
+  ChevronLeft, ChevronRight, User, CheckCircle2, Heart, Plus, Minus
 } from 'lucide-react';
 import { SHOP_CONFIG } from '@/lib/db';
 
@@ -18,9 +18,13 @@ export function getPricingMeta(prod) {
 export function ProductDetailModal({
   product,
   allProducts,
+  cartQty = 0,
+  isWishlisted = false,
+  onToggleWishlist,
   onClose,
   onSelectProduct,
   onAddToCart,
+  onUpdateCartQty,
   onBuyNow,
   getProductName
 }) {
@@ -38,9 +42,22 @@ export function ProductDetailModal({
       <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <span className="text-xs font-black uppercase tracking-wider text-emerald-500">{product.category}</span>
-          <button onClick={onClose} className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-white cursor-pointer">
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onToggleWishlist?.(product.id)}
+              className={`p-1.5 rounded-xl border cursor-pointer transition ${
+                isWishlisted
+                  ? 'bg-rose-500/20 border-rose-500 text-rose-500'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-400'
+              }`}
+              title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            >
+              <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-rose-500' : ''}`} />
+            </button>
+            <button onClick={onClose} className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-white cursor-pointer">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-5 space-y-6">
@@ -89,7 +106,7 @@ export function ProductDetailModal({
               )}
             </div>
 
-            {/* Product Details (No Stock Shown to Customers) */}
+            {/* Product Details */}
             <div className="flex flex-col justify-between space-y-4">
               <div className="space-y-3">
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-snug">
@@ -124,13 +141,33 @@ export function ProductDetailModal({
                 </div>
               </div>
 
+              {/* Cart + / - Stepper & Buy Now */}
               <div className="grid grid-cols-2 gap-2.5 pt-2">
-                <button
-                  onClick={() => { onAddToCart(product); onClose(); }}
-                  className="bg-slate-200 dark:bg-slate-700 hover:bg-emerald-500/20 font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
-                >
-                  + Add to Cart
-                </button>
+                {cartQty > 0 ? (
+                  <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800 border-2 border-emerald-500 rounded-xl px-2 py-1.5">
+                    <button
+                      onClick={() => onUpdateCartQty(product.id, -1)}
+                      className="p-1.5 rounded-lg bg-red-500/15 text-red-500 font-black cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="font-black text-sm text-emerald-500">{cartQty} in Cart</span>
+                    <button
+                      onClick={() => onUpdateCartQty(product.id, 1)}
+                      className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-500 font-black cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => onAddToCart(product)}
+                    className="bg-slate-200 dark:bg-slate-700 hover:bg-emerald-500/20 font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
+                  >
+                    + Add to Cart
+                  </button>
+                )}
+
                 <button
                   onClick={() => { onClose(); onBuyNow(product); }}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
@@ -174,37 +211,44 @@ export function ProductDetailModal({
 export function CustomerAuthWalletModal({
   customer,
   customerOrders = [],
+  wishlistProducts = [],
+  shopUpiId = '9625035483@ybl',
   onClose,
   onLogin,
   onSignup,
   onUpdateProfile,
   onLogout,
   onSubmitGoogleReview,
-  onRequestRedeem
+  onRequestWalletTopup,
+  onRequestRedeem,
+  onSelectProduct,
+  onToggleWishlist
 }) {
   const [mode, setMode] = useState('login');
-  const [profileTab, setProfileTab] = useState('profile'); // 'profile' | 'orders' | 'wallet'
+  const [profileTab, setProfileTab] = useState('profile'); // 'profile' | 'orders' | 'wishlist' | 'wallet'
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Profile Edit State
   const [editName, setEditName] = useState(customer?.name || '');
   const [editEmail, setEditEmail] = useState(customer?.email || '');
   const [editAddress, setEditAddress] = useState(customer?.address || '');
 
-  // Wallet & Review State
+  const [topupAmount, setTopupAmount] = useState('100');
+  const [topupUtr, setTopupUtr] = useState('');
   const [reviewerName, setReviewerName] = useState(customer?.name || '');
   const [redeemUpi, setRedeemUpi] = useState('');
 
+  const orderSteps = ['NEW', 'CONFIRMED', 'READY', 'DELIVERED'];
+
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 my-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
         <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="font-black text-lg flex items-center gap-2">
             <User className="w-5 h-5 text-emerald-500" />
-            {customer ? `My Profile — ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
+            {customer ? `My Account — ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
           </h3>
           <button onClick={onClose} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
         </div>
@@ -235,71 +279,97 @@ export function CustomerAuthWalletModal({
           </form>
         ) : (
           <div className="space-y-4">
-            {/* Customer Profile Tabs */}
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-xs font-bold">
+            {/* 4 Customer Profile Tabs */}
+            <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-[11px] font-bold">
               <button onClick={() => setProfileTab('profile')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'profile' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
                 👤 Profile
               </button>
               <button onClick={() => setProfileTab('orders')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'orders' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
-                🛍️ Orders ({customerOrders.length})
+                📦 Orders ({customerOrders.length})
+              </button>
+              <button onClick={() => setProfileTab('wishlist')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wishlist' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+                ❤️ Saved ({wishlistProducts.length})
               </button>
               <button onClick={() => setProfileTab('wallet')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wallet' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
-                💰 Wallet (₹{customer.walletBalance || 0})
+                💰 ₹{customer.walletBalance || 0}
               </button>
             </div>
 
             {/* TAB 1: PROFILE INFO */}
             {profileTab === 'profile' && (
-              <div className="space-y-3 text-xs">
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                  <div>
-                    <label className="text-[10px] text-slate-400 uppercase font-bold">Full Name</label>
-                    <input value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 uppercase font-bold">Mobile Number (Verified)</label>
-                    <input value={customer.phone} disabled className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 outline-none" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 uppercase font-bold">Email</label>
-                    <input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="your@email.com" className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 uppercase font-bold">Saved Delivery Address</label>
-                    <textarea rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="House No, Street, Area, City..." className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
-                  </div>
-                  <button
-                    onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })}
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer"
-                  >
-                    Save Profile Changes
-                  </button>
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
+                <div>
+                  <label className="text-[10px] text-slate-400 uppercase font-bold">Full Name</label>
+                  <input value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
                 </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 uppercase font-bold">Mobile Number</label>
+                  <input value={customer.phone} disabled className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 outline-none" />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 uppercase font-bold">Email</label>
+                  <input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="your@email.com" className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 uppercase font-bold">Saved Delivery Address</label>
+                  <textarea rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="House No, Street, Area, City..." className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                </div>
+                <button onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
+                  Save Profile Changes
+                </button>
               </div>
             )}
 
-            {/* TAB 2: MY ORDERS HISTORY */}
+            {/* TAB 2: MY ORDERS WITH LIVE STATUS TRACKER */}
             {profileTab === 'orders' && (
-              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
                 {customerOrders.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-8">You haven&apos;t placed any orders yet.</p>
-                ) : customerOrders.map((ord) => (
-                  <div key={ord.id || ord.orderNo} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <span className="font-black text-emerald-500">{ord.orderNo}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 font-bold text-[10px]">{ord.status}</span>
+                  <p className="text-xs text-slate-400 text-center py-8">No orders placed yet.</p>
+                ) : customerOrders.map((ord) => {
+                  const stepIdx = orderSteps.indexOf(ord.status || 'NEW');
+                  return (
+                    <div key={ord.id || ord.orderNo} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="font-black text-emerald-500">{ord.orderNo}</span>
+                        <span className="font-black text-sm">₹{ord.total}</span>
+                      </div>
+                      <p className="text-slate-400 text-[11px]">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
+                      {/* Visual Tracking Stepper */}
+                      <div className="grid grid-cols-4 gap-1 pt-1">
+                        {orderSteps.map((st, idx) => (
+                          <div key={st} className="text-center">
+                            <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`} />
+                            <span className={`text-[9px] font-bold ${idx <= stepIdx ? 'text-emerald-400' : 'text-slate-500'}`}>{st}</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <p className="text-slate-400 text-[11px]">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
-                    <div className="flex justify-between items-center pt-1 border-t border-slate-200 dark:border-slate-700">
-                      <span className="text-[11px] text-slate-400">Payment: <b>{ord.paymentMethod || 'Online'}</b></span>
-                      <span className="font-black text-sm">₹{ord.total}</span>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* TAB 3: WISHLIST */}
+            {profileTab === 'wishlist' && (
+              <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                {wishlistProducts.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-8">No items saved in your wishlist yet.</p>
+                ) : wishlistProducts.map((p) => (
+                  <div key={p.id} className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => { onClose(); onSelectProduct(p); }}>
+                      <img src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
+                      <div>
+                        <p className="font-bold line-clamp-1">{p.name}</p>
+                        <p className="text-emerald-500 font-black">₹{p.displayPrice}</p>
+                      </div>
                     </div>
+                    <button onClick={() => onToggleWishlist(p.id)} className="text-rose-500 font-bold px-2 py-1 cursor-pointer">✕</button>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* TAB 3: WALLET & ₹50 GOOGLE REVIEW */}
+            {/* TAB 4: WALLET (ADD MONEY + ₹50 REVIEW + REDEEM) */}
             {profileTab === 'wallet' && (
               <div className="space-y-3.5">
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex justify-between items-center">
@@ -310,32 +380,61 @@ export function CustomerAuthWalletModal({
                   <Gift className="w-10 h-10 text-emerald-200 opacity-80" />
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-black text-amber-400">
+                {/* ADD MONEY TO WALLET (WITH ADMIN APPROVAL) */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
+                  <p className="font-black text-cyan-400 flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4" /> Add Money to Wallet (Admin Verified)
+                  </p>
+                  <div className="flex items-center gap-3 bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${shopUpiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${Number(topupAmount) || 100}&cu=INR`)}`}
+                      alt="Topup QR"
+                      className="w-16 h-16 rounded bg-white p-1 shrink-0"
+                    />
+                    <div className="flex-1 space-y-1.5">
+                      <input type="number" min="10" placeholder="Amount ₹" value={topupAmount} onChange={(e) => setTopupAmount(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold outline-none" />
+                      <input type="text" placeholder="Enter 12-digit UPI UTR No." value={topupUtr} onChange={(e) => setTopupUtr(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 outline-none" />
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      onRequestWalletTopup({ amount: Number(topupAmount), utr: topupUtr });
+                      setTopupUtr('');
+                    }}
+                    className="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2 rounded-xl cursor-pointer"
+                  >
+                    + Submit Add-Money Request
+                  </button>
+                </div>
+
+                {/* EARN ₹50 GOOGLE REVIEW */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 font-black text-amber-400">
                     <Star className="w-4 h-4 fill-amber-400" /> Earn ₹50 — Google Maps Review
                   </div>
                   <a
                     href="https://www.google.com/maps/search/?api=1&query=Mujahid+Electronic+Goods+Kanhaiya+Market+Hazrat+Nizamuddin+Delhi"
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5"
+                    className="w-full bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold py-2 rounded-xl flex items-center justify-center gap-1.5"
                   >
                     <MapPin className="w-3.5 h-3.5" /> Open Google Maps to Write Review
                   </a>
                   <div className="flex gap-2">
-                    <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
-                    <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                    <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 outline-none" />
+                    <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl cursor-pointer">
                       Submit
                     </button>
                   </div>
                 </div>
 
+                {/* REDEEM WALLET TO UPI */}
                 {(customer.walletBalance || 0) >= 50 && (
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <p className="text-xs font-bold">Redeem Wallet to UPI</p>
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+                    <p className="font-bold">Redeem Wallet to UPI</p>
                     <div className="flex gap-2">
-                      <input type="text" placeholder="Enter your UPI ID (e.g. name@ybl)" value={redeemUpi} onChange={(e) => setRedeemUpi(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
-                      <button onClick={() => onRequestRedeem(redeemUpi)} className="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                      <input type="text" placeholder="Your UPI ID (name@ybl)" value={redeemUpi} onChange={(e) => setRedeemUpi(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 outline-none" />
+                      <button onClick={() => onRequestRedeem(redeemUpi)} className="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl cursor-pointer">
                         Redeem ₹{customer.walletBalance}
                       </button>
                     </div>
