@@ -1,634 +1,275 @@
 // src/components/StorefrontModals.js
 'use client';
 
-import React from 'react';
-import {
-  X, ShieldCheck, Truck, ShoppingBag, Tag, Coins, Star,
-  ExternalLink, CheckCircle2, User, Phone, MapPin, Gift
-} from 'lucide-react';
-import { SHOP_CONFIG, STORE_COUPONS } from '@/lib/db';
+import React, { useState } from 'react';
+import { X, ShieldCheck, Star, Wallet, Gift, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
+import { SHOP_CONFIG } from '@/lib/db';
 
 export function getPricingMeta(prod) {
-  const sell = Number(prod.displayPrice) || 0;
-  const rawMrp = Number(prod.mrp) || 0;
-  const mrp = rawMrp > sell ? rawMrp : Math.round((sell * 1.25) / 10) * 10;
-  const offPercent = mrp > sell ? Math.round(((mrp - sell) / mrp) * 100) : 0;
-  return { sell, mrp, offPercent };
+  const price = Number(prod.displayPrice) || 0;
+  const mrp = Number(prod.mrp) > price ? Number(prod.mrp) : Math.ceil((price * 1.25) / 10) * 10;
+  const discountPct = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+  return { price, mrp, discountPct };
 }
 
-export default function StorefrontModals({
-  // Product Detail Modal
-  selectedProductModal,
-  setSelectedProductModal,
-  selectedModalImageIdx,
-  setSelectedModalImageIdx,
-  similarProducts,
-  getProductName,
-  addToPublicCart,
-  handlePublicBuyNow,
-
-  // Customer Auth Modal
-  showCustomerAuthModal,
-  setShowCustomerAuthModal,
-  customerAuthMode,
-  setCustomerAuthMode,
-  custAuthForm,
-  setCustAuthForm,
-  handleCustomerAuthSubmit,
-
-  // Wallet & Review Modal
-  showWalletModal,
-  setShowWalletModal,
-  activeCustomer,
-  reviewLinkInput,
-  setReviewLinkInput,
-  handleSubmitReviewForCoins,
-  redeemUpiInput,
-  setRedeemUpiInput,
-  redeemAmountInput,
-  setRedeemAmountInput,
-  handleWhatsAppRedeemCoins,
-  customerWalletHistory,
-
-  // Public Cart & Parcel Checkout Modal
-  showPublicCartModal,
-  setShowPublicCartModal,
-  publicCart,
-  setPublicCart,
-  appliedCoupon,
-  setAppliedCoupon,
-  couponInput,
-  setCouponInput,
-  useWalletInCart,
-  setUseWalletInCart,
-  publicCheckout,
-  setPublicCheckout,
-  sendPublicCartToWhatsApp
+export function ProductDetailModal({
+  product,
+  allProducts,
+  onClose,
+  onSelectProduct,
+  onAddToCart,
+  onBuyNow,
+  getProductName
 }) {
-  const mapsQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(SHOP_CONFIG.mapsUrl)}`;
+  if (!product) return null;
+  const gallery = Array.from(new Set([product.image, ...(product.images || [])].filter(Boolean)));
+  const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const { price, mrp, discountPct } = getPricingMeta(product);
 
-  // Cart Calculations
-  const cartSubtotal = publicCart.reduce((sum, i) => sum + i.qty * Number(i.displayPrice || 0), 0);
-  const couponDiscount =
-    appliedCoupon && cartSubtotal >= appliedCoupon.minOrder ? appliedCoupon.discount : 0;
-  const maxWalletUsable = activeCustomer ? Number(activeCustomer.walletCoins) || 0 : 0;
-  const walletDiscount = useWalletInCart
-    ? Math.min(maxWalletUsable, Math.max(0, cartSubtotal - couponDiscount))
-    : 0;
-  const finalCartPayable = Math.max(0, cartSubtotal - couponDiscount - walletDiscount);
-
-  const checkoutQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=170x170&data=${encodeURIComponent(
-    `upi://pay?pa=${SHOP_CONFIG.primaryUpi}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${finalCartPayable}&cu=INR`
-  )}`;
-
-  const handleApplyCouponCode = () => {
-    const code = couponInput.trim().toUpperCase();
-    const found = STORE_COUPONS.find((c) => c.code === code);
-    if (!found) return alert('Invalid coupon code! Try SAVE50, DAWAT100, or BULK200.');
-    if (cartSubtotal < found.minOrder) {
-      return alert(`Minimum order of ₹${found.minOrder} required for ${found.code}.`);
-    }
-    setAppliedCoupon(found);
-  };
+  const similarProducts = allProducts
+    .filter((p) => p.id !== product.id && p.category === product.category)
+    .slice(0, 4);
 
   return (
-    <>
-      {/* ==================== 1. PRODUCT DETAIL MODAL (MULTI-IMAGE + SIMILAR PRODUCTS) ==================== */}
-      {selectedProductModal && (() => {
-        const allImages = [
-          selectedProductModal.image,
-          ...(Array.isArray(selectedProductModal.extraImages) ? selectedProductModal.extraImages : [])
-        ].filter(Boolean);
-        const currentImg = allImages[selectedModalImageIdx] || allImages[0];
-        const { sell, mrp, offPercent } = getPricingMeta(selectedProductModal);
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <span className="text-xs font-black uppercase tracking-wider text-emerald-500">{product.category}</span>
+          <button onClick={onClose} className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-white cursor-pointer">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-        return (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 space-y-6">
-              <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
-                <span className="text-xs font-black uppercase tracking-wider text-emerald-500">
-                  {selectedProductModal.category}
-                </span>
-                <button
-                  onClick={() => setSelectedProductModal(null)}
-                  className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+        <div className="overflow-y-auto p-5 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-3">
+              <div className="relative h-64 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <img src={gallery[activeImgIdx] || product.image} alt={product.name} className="w-full h-full object-contain" />
+                {discountPct > 0 && (
+                  <span className="absolute top-3 left-3 bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-full shadow">
+                    {discountPct}% OFF
+                  </span>
+                )}
+                {gallery.length > 1 && (
+                  <>
+                    <button
+                      onClick={() => setActiveImgIdx((i) => (i - 1 + gallery.length) % gallery.length)}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/60 text-white cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setActiveImgIdx((i) => (i + 1) % gallery.length)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/60 text-white cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Left: Main Image + Thumbnails */}
-                <div className="space-y-3">
-                  <div className="relative h-64 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                    <img src={currentImg} alt={selectedProductModal.name} className="w-full h-full object-cover" />
-                    {offPercent > 0 && (
-                      <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1 rounded-full shadow">
-                        {offPercent}% OFF
+              {gallery.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {gallery.map((imgUrl, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setActiveImgIdx(idx)}
+                      className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
+                        idx === activeImgIdx ? 'border-emerald-500' : 'border-transparent opacity-60'
+                      }`}
+                    >
+                      <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col justify-between space-y-4">
+              <div className="space-y-3">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-snug">
+                  {getProductName(product)}
+                </h2>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                  <div className="flex items-baseline gap-2.5 flex-wrap">
+                    <span className="text-3xl font-black text-emerald-500">₹{price.toLocaleString('en-IN')}</span>
+                    <span className="text-sm text-slate-400 line-through">₹{mrp.toLocaleString('en-IN')}</span>
+                    {discountPct > 0 && (
+                      <span className="text-xs font-black text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-md">
+                        Save ₹{(mrp - price).toLocaleString('en-IN')} ({discountPct}% OFF)
                       </span>
                     )}
                   </div>
-                  {allImages.length > 1 && (
-                    <div className="flex gap-2 overflow-x-auto pb-1">
-                      {allImages.map((imgUrl, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => setSelectedModalImageIdx(idx)}
-                          className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                            idx === selectedModalImageIdx ? 'border-emerald-500' : 'border-transparent opacity-70'
-                          }`}
-                        >
-                          <img src={imgUrl} alt="" className="w-full h-full object-cover" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <p className="text-[11px] text-slate-400 mt-1">Inclusive of all shop quality checks</p>
                 </div>
 
-                {/* Right: Product Info, Pricing, Actions */}
-                <div className="flex flex-col justify-between space-y-4">
-                  <div className="space-y-3">
-                    <h2 className="text-xl sm:text-2xl font-black leading-tight">
-                      {getProductName(selectedProductModal)}
-                    </h2>
-                    <div className="flex items-baseline gap-3">
-                      <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
-                        ₹{sell.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-base line-through text-slate-400">
-                        ₹{mrp.toLocaleString('en-IN')}
-                      </span>
-                      {offPercent > 0 && (
-                        <span className="text-xs font-black text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-lg">
-                          Save ₹{(mrp - sell).toLocaleString('en-IN')}
-                        </span>
-                      )}
-                    </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg font-bold ${product.stock > 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
+                    {product.stock > 0 ? `In Stock (${product.stock} available)` : 'Out of Stock'}
+                  </span>
+                </div>
 
-                    <div className="flex flex-wrap gap-2 text-xs">
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                        {selectedProductModal.warranty || 'Standard Warranty'}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold flex items-center gap-1">
-                        <Truck className="w-3.5 h-3.5 text-cyan-400" />
-                        All-India Parcel & Shop Pickup
-                      </span>
-                    </div>
-
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
-                      {selectedProductModal.description ||
-                        'Genuine quality product from Mujahid Electronic Goods, Kanhaiya Market, Hazrat Nizamuddin, Delhi-13. Tested before dispatch.'}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5 pt-2">
-                    <button
-                      onClick={() => {
-                        addToPublicCart(selectedProductModal);
-                        setSelectedProductModal(null);
-                        setShowPublicCartModal(true);
-                      }}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
-                    >
-                      + Add to Cart
-                    </button>
-                    <button
-                      onClick={() => handlePublicBuyNow(selectedProductModal)}
-                      className="bg-slate-900 dark:bg-slate-700 hover:opacity-90 text-white font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
-                    >
-                      💬 WhatsApp Buy
-                    </button>
-                  </div>
+                <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {product.description ||
+                    `Original ${product.name} available at ${SHOP_CONFIG.name}, ${SHOP_CONFIG.address}. Tested before dispatch with reliable local warranty and repair support.`}
                 </div>
               </div>
 
-              {/* Similar Products Section */}
-              {similarProducts.length > 0 && (
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
-                  <h3 className="font-black text-sm uppercase tracking-wider text-slate-500">
-                    Similar Products You May Like
-                  </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {similarProducts.map((sim) => {
-                      const sp = getPricingMeta(sim);
-                      return (
-                        <div
-                          key={sim.id}
-                          onClick={() => {
-                            setSelectedProductModal(sim);
-                            setSelectedModalImageIdx(0);
-                          }}
-                          className="cursor-pointer bg-slate-50 dark:bg-slate-800/80 rounded-2xl p-2.5 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition"
-                        >
-                          <img src={sim.image} alt={sim.name} className="w-full h-24 object-cover rounded-xl" />
-                          <p className="font-bold text-xs mt-2 line-clamp-2">{getProductName(sim)}</p>
-                          <div className="flex items-baseline gap-1.5 mt-1">
-                            <span className="font-black text-sm text-emerald-500">₹{sp.sell}</span>
-                            <span className="text-[10px] line-through text-slate-400">₹{sp.mrp}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              <div className="grid grid-cols-2 gap-2.5 pt-2">
+                <button
+                  onClick={() => { onAddToCart(product); onClose(); }}
+                  className="bg-slate-200 dark:bg-slate-700 hover:bg-emerald-500/20 font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
+                >
+                  + Add to Cart
+                </button>
+                <button
+                  onClick={() => onBuyNow(product)}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
+                >
+                  Buy on WhatsApp
+                </button>
+              </div>
             </div>
           </div>
-        );
-      })()}
 
-      {/* ==================== 2. CUSTOMER LOGIN / SIGN-UP MODAL ==================== */}
-      {showCustomerAuthModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          {similarProducts.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <h3 className="font-black text-sm uppercase tracking-wider text-slate-400">Similar Products</h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {similarProducts.map((sim) => {
+                  const simMeta = getPricingMeta(sim);
+                  return (
+                    <button
+                      key={sim.id}
+                      onClick={() => { setActiveImgIdx(0); onSelectProduct(sim); }}
+                      className="text-left p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition cursor-pointer"
+                    >
+                      <img src={sim.image} alt={sim.name} className="w-full h-24 object-cover rounded-xl mb-2" />
+                      <p className="text-xs font-bold line-clamp-2">{getProductName(sim)}</p>
+                      <div className="flex items-baseline gap-1.5 mt-1">
+                        <span className="text-xs font-black text-emerald-500">₹{simMeta.price}</span>
+                        <span className="text-[10px] text-slate-400 line-through">₹{simMeta.mrp}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CustomerAuthWalletModal({
+  customer,
+  onClose,
+  onLogin,
+  onSignup,
+  onLogout,
+  onSubmitGoogleReview,
+  onRequestRedeem
+}) {
+  const [mode, setMode] = useState('login');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [reviewerName, setReviewerName] = useState(customer?.name || '');
+  const [redeemUpi, setRedeemUpi] = useState('');
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
+        <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
+          <h3 className="font-black text-lg flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-emerald-500" />
+            {customer ? `Hi, ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
+          </h3>
+          <button onClick={onClose} className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+        </div>
+
+        {!customer ? (
           <form
-            onSubmit={handleCustomerAuthSubmit}
-            className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (mode === 'login') onLogin({ phone, password });
+              else onSignup({ name, phone, email, password });
+            }}
+            className="space-y-3"
           >
-            <div className="flex justify-between items-center">
-              <h3 className="font-black text-lg flex items-center gap-2">
-                <User className="w-5 h-5 text-emerald-500" />
-                {customerAuthMode === 'login' ? 'Customer Login' : 'Create Customer Account'}
-              </h3>
-              <button type="button" onClick={() => setShowCustomerAuthModal(false)} className="text-slate-400 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setCustomerAuthMode('login')}
-                className={`py-2 rounded-lg cursor-pointer ${customerAuthMode === 'login' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => setCustomerAuthMode('signup')}
-                className={`py-2 rounded-lg cursor-pointer ${customerAuthMode === 'signup' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}
-              >
-                Sign Up
-              </button>
-            </div>
-
-            {customerAuthMode === 'signup' && (
-              <input
-                type="text"
-                placeholder="Full Name"
-                value={custAuthForm.name}
-                onChange={(e) => setCustAuthForm({ ...custAuthForm, name: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none"
-                required
-              />
+            {mode === 'signup' && (
+              <input type="text" required placeholder="Full Name" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             )}
-
-            <input
-              type="tel"
-              placeholder="10-Digit Mobile Number"
-              value={custAuthForm.phone}
-              onChange={(e) => setCustAuthForm({ ...custAuthForm, phone: e.target.value })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none"
-              required
-            />
-
-            <input
-              type="password"
-              placeholder="4-Digit PIN (e.g. 1234)"
-              value={custAuthForm.pin}
-              onChange={(e) => setCustAuthForm({ ...custAuthForm, pin: e.target.value })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none"
-              required
-            />
-
-            {customerAuthMode === 'signup' && (
-              <input
-                type="text"
-                placeholder="Delivery Address (Optional)"
-                value={custAuthForm.address}
-                onChange={(e) => setCustAuthForm({ ...custAuthForm, address: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none"
-              />
+            <input type="tel" required placeholder="Mobile Number" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
+            {mode === 'signup' && (
+              <input type="email" placeholder="Email (Optional)" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             )}
-
-            <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">
-              {customerAuthMode === 'login' ? 'Login to Store & Wallet' : 'Sign Up & Activate Wallet'}
+            <input type="password" required placeholder="Password / PIN" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
+            <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs cursor-pointer">
+              {mode === 'login' ? 'Login to Account & Wallet' : 'Sign Up & Get Wallet'}
+            </button>
+            <button type="button" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')} className="w-full text-xs text-emerald-500 font-bold py-1 cursor-pointer">
+              {mode === 'login' ? 'New customer? Create an account' : 'Already have an account? Login'}
             </button>
           </form>
-        </div>
-      )}
-
-      {/* ==================== 3. WALLET COINS & GOOGLE MAPS REVIEW QR MODAL ==================== */}
-      {showWalletModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-700 shadow-2xl space-y-5">
-            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
-              <h3 className="font-black text-lg flex items-center gap-2">
-                <Coins className="w-5 h-5 text-amber-400" /> Rewards Wallet & Review Cash
-              </h3>
-              <button onClick={() => setShowWalletModal(false)} className="text-slate-400 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Balance Card */}
-            <div className="rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 p-5 text-slate-950 flex justify-between items-center shadow-lg">
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex justify-between items-center">
               <div>
-                <p className="text-xs font-bold uppercase opacity-80">Available Wallet Balance</p>
-                <p className="text-3xl font-black mt-0.5">
-                  ₹{activeCustomer ? Number(activeCustomer.walletCoins || 0) : 0}
-                </p>
-                <p className="text-[11px] font-semibold mt-1">
-                  {activeCustomer ? `${activeCustomer.name} (${activeCustomer.phone})` : 'Login to earn & use coins'}
-                </p>
+                <p className="text-xs text-emerald-100">Available Wallet Balance</p>
+                <p className="text-3xl font-black mt-0.5">₹{customer.walletBalance || 0}</p>
               </div>
-              <Gift className="w-10 h-10 opacity-80" />
+              <Gift className="w-10 h-10 text-emerald-200 opacity-80" />
             </div>
 
-            {/* Step 1: Google Maps Review QR -> Earn ₹50 */}
-            <form onSubmit={handleSubmitReviewForCoins} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <span className="text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-500 px-2 py-0.5 rounded-full">
-                    Earn ₹50 Wallet Coins
-                  </span>
-                  <h4 className="font-bold text-sm">Rate Us on Google Maps & Get ₹50!</h4>
-                  <p className="text-xs text-slate-400">
-                    Scan the QR or open Google Maps, post a good review, and paste your review link below. Once verified by our shop, ₹50 goes to your wallet!
-                  </p>
-                  <a
-                    href={SHOP_CONFIG.mapsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-500 hover:underline pt-1"
-                  >
-                    Open Shop on Google Maps <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-                <img src={mapsQrUrl} alt="Google Maps QR" className="w-24 h-24 rounded-xl bg-white p-1 border shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-black text-amber-400">
+                <Star className="w-4 h-4 fill-amber-400" /> Earn ₹50 in Wallet — Google Maps Review
               </div>
-
-              <input
-                type="text"
-                placeholder="Paste your Google Maps review link or reviewer name..."
-                value={reviewLinkInput}
-                onChange={(e) => setReviewLinkInput(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none"
-              />
-              <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
-                ⭐ Submit Review for ₹50 Verification
-              </button>
-            </form>
-
-            {/* Step 2: Redeem Coins to Bank/UPI via WhatsApp */}
-            <form onSubmit={handleWhatsAppRedeemCoins} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5">
-              <h4 className="font-bold text-sm">💸 Redeem Wallet Money to Your UPI / Account</h4>
-              <p className="text-xs text-slate-400">
-                Send a WhatsApp redeem request. We will transfer the amount to your UPI and update your wallet.
+              <p className="text-[11px] text-slate-400">
+                1. Leave a review for <b>Mujahid Electronic Goods</b> on Google Maps.<br />
+                2. Enter your Google Reviewer Name below. Once verified by our shop, <b>₹50</b> will be added to your wallet!
               </p>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Your UPI ID / PhonePe No."
-                  value={redeemUpiInput}
-                  onChange={(e) => setRedeemUpiInput(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none"
-                />
-                <input
-                  type="number"
-                  placeholder="Amount (₹)"
-                  value={redeemAmountInput}
-                  onChange={(e) => setRedeemAmountInput(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none"
-                />
+              <a
+                href="https://www.google.com/maps/search/?api=1&query=Mujahid+Electronic+Goods+Kanhaiya+Market+Hazrat+Nizamuddin+Delhi"
+                target="_blank"
+                rel="noreferrer"
+                className="w-full bg-blue-600/20 text-blue-400 border border-blue-500/30 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5" /> Open Google Maps to Write Review
+              </a>
+              <div className="flex gap-2">
+                <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
+                <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                  Submit
+                </button>
               </div>
-              <button type="submit" className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">
-                💬 Request Payout on WhatsApp
-              </button>
-            </form>
+            </div>
 
-            {/* Customer Request History */}
-            {customerWalletHistory.length > 0 && (
-              <div className="space-y-1.5">
-                <h5 className="text-xs font-bold text-slate-400 uppercase">Your Recent Wallet Activity</h5>
-                {customerWalletHistory.slice(0, 4).map((h) => (
-                  <div key={h.requestNo} className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 flex justify-between items-center text-xs">
-                    <span>
-                      <b>{h.type === 'REVIEW_REWARD' ? 'Google Review' : 'Cash Redeem'}</b> ({h.requestNo})
-                    </span>
-                    <span className="font-bold text-emerald-500">₹{h.coins} • {h.status}</span>
-                  </div>
-                ))}
+            {(customer.walletBalance || 0) >= 50 && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
+                <p className="text-xs font-bold">Withdraw / Redeem Wallet to UPI</p>
+                <div className="flex gap-2">
+                  <input type="text" placeholder="Enter your UPI ID (e.g. name@ybl)" value={redeemUpi} onChange={(e) => setRedeemUpi(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs outline-none" />
+                  <button onClick={() => onRequestRedeem(redeemUpi)} className="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs cursor-pointer">
+                    Redeem ₹{customer.walletBalance}
+                  </button>
+                </div>
               </div>
             )}
+
+            <button onClick={onLogout} className="w-full bg-slate-200 dark:bg-slate-800 text-xs font-bold py-2.5 rounded-xl cursor-pointer">
+              Logout
+            </button>
           </div>
-        </div>
-      )}
-
-      {/* ==================== 4. PUBLIC CART, COUPONS, WALLET & PARCEL CHECKOUT MODAL ==================== */}
-      {showPublicCartModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
-            <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
-              <h3 className="font-black text-lg flex items-center gap-2">
-                <ShoppingBag className="w-5 h-5 text-emerald-500" /> Your Cart & Parcel Checkout
-              </h3>
-              <button onClick={() => setShowPublicCartModal(false)} className="text-slate-400 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Cart Items */}
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-              {publicCart.map((item) => (
-                <div key={item.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex justify-between items-center text-xs">
-                  <div className="min-w-0 pr-2">
-                    <p className="font-bold truncate">{item.name}</p>
-                    <p className="text-slate-400">₹{item.displayPrice} × {item.qty}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-black text-emerald-500">₹{item.qty * item.displayPrice}</span>
-                    <button
-                      onClick={() => setPublicCart((prev) => prev.filter((i) => i.id !== item.id))}
-                      className="text-red-400 font-bold cursor-pointer"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Coupons Section */}
-            <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-2">
-              <p className="text-xs font-bold text-emerald-500 flex items-center gap-1">
-                <Tag className="w-3.5 h-3.5" /> Apply Discount Coupon
-              </p>
-              <div className="flex gap-1.5 flex-wrap">
-                {STORE_COUPONS.map((c) => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    onClick={() => {
-                      setCouponInput(c.code);
-                      if (cartSubtotal >= c.minOrder) setAppliedCoupon(c);
-                      else alert(`Add ₹${c.minOrder - cartSubtotal} more to use ${c.code}`);
-                    }}
-                    className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border cursor-pointer ${
-                      appliedCoupon?.code === c.code
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white dark:bg-slate-800 border-emerald-500/30 text-emerald-500'
-                    }`}
-                  >
-                    {c.code} (-₹{c.discount})
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Enter code (SAVE50 / DAWAT100)"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 text-xs outline-none uppercase"
-                />
-                <button
-                  type="button"
-                  onClick={handleApplyCouponCode}
-                  className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                >
-                  Apply
-                </button>
-              </div>
-            </div>
-
-            {/* Wallet Coins Toggle */}
-            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between text-xs">
-              <div>
-                <p className="font-bold text-amber-400 flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5" /> Wallet Balance: ₹{maxWalletUsable}
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  {activeCustomer ? 'Use coins for instant discount' : 'Login or review on Google Maps to earn ₹50'}
-                </p>
-              </div>
-              {activeCustomer && maxWalletUsable > 0 ? (
-                <label className="flex items-center gap-1.5 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={useWalletInCart}
-                    onChange={(e) => setUseWalletInCart(e.target.checked)}
-                    className="w-4 h-4 accent-amber-500"
-                  />
-                  Use
-                </label>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPublicCartModal(false);
-                    setShowWalletModal(true);
-                  }}
-                  className="bg-amber-500 text-slate-950 font-bold px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer"
-                >
-                  Earn ₹50
-                </button>
-              )}
-            </div>
-
-            {/* Parcel Delivery Details & Shop UPI QR */}
-            <div className="space-y-2 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Full Name *"
-                  value={publicCheckout.name}
-                  onChange={(e) => setPublicCheckout({ ...publicCheckout, name: e.target.value })}
-                  className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none"
-                />
-                <input
-                  type="tel"
-                  placeholder="Mobile Number *"
-                  value={publicCheckout.phone}
-                  onChange={(e) => setPublicCheckout({ ...publicCheckout, phone: e.target.value })}
-                  className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none"
-                />
-              </div>
-              <input
-                type="text"
-                placeholder="Complete Parcel Address, House No., Landmark *"
-                value={publicCheckout.address}
-                onChange={(e) => setPublicCheckout({ ...publicCheckout, address: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={publicCheckout.deliveryType}
-                  onChange={(e) => setPublicCheckout({ ...publicCheckout, deliveryType: e.target.value })}
-                  className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold outline-none"
-                >
-                  <option value="PARCEL">📦 Home Parcel Delivery</option>
-                  <option value="PICKUP">🏪 Shop Pickup (Nizamuddin)</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Pincode (e.g. 110013)"
-                  value={publicCheckout.pincode}
-                  onChange={(e) => setPublicCheckout({ ...publicCheckout, pincode: e.target.value })}
-                  className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 outline-none"
-                />
-              </div>
-
-              {/* Shop Payment QR + Mobile Number */}
-              <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="font-bold text-emerald-500">Pay via Shop UPI QR or Mobile</p>
-                  <p className="text-[11px] font-bold">UPI: {SHOP_CONFIG.primaryUpi}</p>
-                  <p className="text-[11px] text-slate-400">Mob: +91 9625035483 / +91 8802572514</p>
-                  <input
-                    type="text"
-                    placeholder="UPI Ref / UTR No. (if paid now)"
-                    value={publicCheckout.utrNumber}
-                    onChange={(e) => setPublicCheckout({ ...publicCheckout, utrNumber: e.target.value })}
-                    className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 text-[11px] outline-none"
-                  />
-                </div>
-                <img src={checkoutQrUrl} alt="Shop UPI QR" className="w-20 h-20 rounded-xl bg-white p-1 border shrink-0" />
-              </div>
-            </div>
-
-            {/* Bill Breakdown & Place Order */}
-            <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1.5 text-xs">
-              <div className="flex justify-between text-slate-400">
-                <span>Items Subtotal</span>
-                <span>₹{cartSubtotal}</span>
-              </div>
-              {couponDiscount > 0 && (
-                <div className="flex justify-between text-emerald-500 font-bold">
-                  <span>Coupon ({appliedCoupon.code})</span>
-                  <span>-₹{couponDiscount}</span>
-                </div>
-              )}
-              {walletDiscount > 0 && (
-                <div className="flex justify-between text-amber-400 font-bold">
-                  <span>Wallet Coins Used</span>
-                  <span>-₹{walletDiscount}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-lg font-black text-emerald-500 pt-1">
-                <span>Total Payable:</span>
-                <span>₹{finalCartPayable}</span>
-              </div>
-              <button
-                onClick={() => sendPublicCartToWhatsApp({ couponDiscount, walletDiscount, finalCartPayable })}
-                className="w-full mt-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
-              >
-                📦 Place Order & Confirm on WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   );
 }
