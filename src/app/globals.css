@@ -220,6 +220,30 @@ textarea {
   box-shadow: 0 22px 44px rgba(2, 12, 27, 0.16);
 }
 
+.safe-product-image {
+  opacity: 0;
+  animation: product-image-ready 220ms ease-out forwards;
+}
+
+.catalog-grid > .catalog-card:nth-child(4n + 2) { animation-delay: 35ms; }
+.catalog-grid > .catalog-card:nth-child(4n + 3) { animation-delay: 70ms; }
+.catalog-grid > .catalog-card:nth-child(4n + 4) { animation-delay: 105ms; }
+
+@keyframes product-image-ready {
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 .catalog-card-footer {
   background: color-mix(in srgb, var(--surface) 84%, #10b981 16%);
 }

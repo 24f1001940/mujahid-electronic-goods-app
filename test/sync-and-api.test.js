@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { generateId, getIstDateKey } from '../src/lib/db.js';
+import { createIdGenerator, generateId, getIstDateKey } from '../src/lib/db.js';
 import { createAdminSession, verifyAdminCredentials, verifyAdminSession } from '../src/lib/auth.js';
 import { PUBLIC_INITIAL_PRODUCTS } from '../src/lib/publicProducts.js';
 
@@ -21,6 +21,22 @@ test('generateId produces safe integers compatible with PostgreSQL bigint', () =
     ids.add(id);
   }
   assert.ok(ids.size > 1);
+});
+
+test('25 independent devices generate distinct IDs during simultaneous writes', () => {
+  const originalNow = Date.now;
+  Date.now = () => Date.parse('2026-12-15T12:00:00.000Z');
+  try {
+    const devices = Array.from({ length: 25 }, (_, deviceIndex) =>
+      createIdGenerator(() => deviceIndex * 10_000 + 17)
+    );
+    const ids = devices.flatMap((generate) => Array.from({ length: 100 }, () => generate()));
+    assert.equal(ids.length, 2_500);
+    assert.equal(new Set(ids).size, 2_500);
+    assert.ok(ids.every((id) => Number.isSafeInteger(id) && id > 0));
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test('admin session token creation and verification works and rejects tampering', () => {

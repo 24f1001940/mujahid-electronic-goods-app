@@ -53,20 +53,29 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
           ? await Promise.all(p.images.slice(0, 4).map((img) => compressBase64IfLarge(img, 70000)))
           : [];
         const galleryChanged = JSON.stringify(cleanGallery) !== JSON.stringify(p.images || []);
+        let cleanedAt = p.updatedAt;
         if (cleanMain !== p.image || galleryChanged) {
-          await db.products.update(p.id, { image: cleanMain, images: cleanGallery });
+          cleanedAt = new Date().toISOString();
+          await db.products.update(p.id, {
+            image: cleanMain,
+            images: cleanGallery,
+            updatedAt: cleanedAt,
+            syncStatus: 'PENDING_SYNC'
+          });
         }
-        return { ...p, image: cleanMain, images: cleanGallery };
+        return { ...p, image: cleanMain, images: cleanGallery, updatedAt: cleanedAt };
       })
     );
 
     const qrs = await Promise.all(
       rawQrs.map(async (qr) => {
         const cleanQr = await compressBase64IfLarge(qr.customQrImage, 80000);
+        let cleanedAt = qr.updatedAt;
         if (cleanQr !== qr.customQrImage) {
-          await db.qrs.update(qr.id, { customQrImage: cleanQr });
+          cleanedAt = new Date().toISOString();
+          await db.qrs.update(qr.id, { customQrImage: cleanQr, updatedAt: cleanedAt });
         }
-        return { ...qr, customQrImage: cleanQr };
+        return { ...qr, customQrImage: cleanQr, updatedAt: cleanedAt };
       })
     );
 

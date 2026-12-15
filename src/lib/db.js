@@ -1,6 +1,7 @@
 ﻿// src/lib/db.js
 import Dexie from 'dexie';
 import { PUBLIC_INITIAL_PRODUCTS } from './publicProducts.js';
+import { PRODUCT_IMAGE_FALLBACK } from './imageUtils.js';
 
 export const SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 
@@ -11,9 +12,34 @@ export function getIstDateKey(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
 }
 
-// Generates collision-proof numeric IDs safe for both JS Number and PostgreSQL bigint
+function randomIdSuffix() {
+  if (globalThis.crypto?.getRandomValues) {
+    return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+  }
+  return Math.floor(Math.random() * 1_000_000);
+}
+
+// Each browser uses a random sequence start plus a monotonic per-second counter.
+// This stays inside JS's safe integer range while reducing simultaneous-device collisions.
+export function createIdGenerator(randomSuffix = randomIdSuffix) {
+  let lastSecond = -1;
+  let sequence = 0;
+  return function nextId() {
+    const currentSecond = Math.floor(Date.now() / 1000);
+    if (currentSecond !== lastSecond) {
+      lastSecond = currentSecond;
+      sequence = randomSuffix() % 1_000_000;
+    } else {
+      sequence = (sequence + 1) % 1_000_000;
+    }
+    return currentSecond * 1_000_000 + sequence;
+  };
+}
+
+const generateNumericId = createIdGenerator();
+
 export function generateId() {
-  return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  return generateNumericId();
 }
 
 export const db = new Dexie('MujahidElectronicsDB_v3');
@@ -166,9 +192,20 @@ export async function safeMergePublicData(pubData) {
       .filter((p) => p && p.id)
       .map((cloudProd) => {
         const local = existingMap.get(Number(cloudProd.id));
+        const cloudImage = typeof cloudProd.image === 'string' && cloudProd.image !== PRODUCT_IMAGE_FALLBACK
+          ? cloudProd.image
+          : '';
+        const localImage = typeof local?.image === 'string' && local.image !== PRODUCT_IMAGE_FALLBACK
+          ? local.image
+          : '';
         return {
           ...local,
           ...cloudProd,
+          // Keep a locally uploaded photo if an older public snapshot has no image yet.
+          image: cloudImage || localImage || cloudProd.image || local?.image || PRODUCT_IMAGE_FALLBACK,
+          images: Array.isArray(cloudProd.images) && cloudProd.images.length > 0
+            ? cloudProd.images
+            : (local?.images || []),
           // Preserve private admin pricing fields if already present locally
           costPrice: local?.costPrice ?? cloudProd.costPrice ?? 0,
           minPrice: local?.minPrice ?? cloudProd.minPrice ?? cloudProd.displayPrice

@@ -5,10 +5,8 @@
 1. Create a Supabase project.
 2. Run [`supabase/schema.sql`](./supabase/schema.sql) for a new project, or apply the migration in `supabase/migrations/` to an existing project.
 3. Verify RLS is enabled on every `meg_*` table. The app uses its signed admin cookie plus a server-side service-role key; do not add anonymous read/write policies.
-4. Copy the project URL. The browser does not need a Supabase anonymous key for the current server-mediated data routes.
-
-The current browser sync adapter uses the anonymous key. Never put a Supabase service-role
-key in this application.
+4. Copy the project URL and add a server-only credential. This app's sync routes run on the server;
+   the browser does not connect to Supabase directly.
 
 ## 2. Configure Vercel
 
@@ -21,16 +19,27 @@ ADMIN_PASSWORD
 AUTH_SECRET
 NEXT_PUBLIC_SUPABASE_URL
 SUPABASE_SERVICE_ROLE_KEY
+SUPABASE_URL
+SUPABASE_SECRET_KEY
 GMAIL_USER
 GMAIL_APP_PASSWORD
 ```
 
 Use a long random value for `AUTH_SECRET` and a unique password for `ADMIN_PASSWORD`.
-`SUPABASE_SERVICE_ROLE_KEY` and Gmail credentials must remain server-only. Do not prefix them
-with `NEXT_PUBLIC_`, paste secrets into source files, or commit `.env.local`.
+Set either `NEXT_PUBLIC_SUPABASE_URL` or `SUPABASE_URL`, and either
+`SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY`. Both credential names are supported by
+the server adapter. Keep the secret key and Gmail credentials server-only. The `NEXT_PUBLIC_`
+prefix is only used for the project URL; never use it for a database secret. The Supabase anon or
+publishable key is not used by this app's current server-mediated sync routes.
+
+For local development, put the same project URL and a server-only key in `.env.local`. Without
+both values, the app deliberately stays in local-only mode, so records entered there cannot sync
+to another device. To see the same shop data on a phone and laptop, both must open the same
+deployed app URL and the same Supabase project; sign in to Admin on each device for POS records.
+The public catalog refreshes automatically while open, and Admin data syncs in the background.
 
 Public online order saving and cross-device repair/bill tracking return a clear unavailable
-response until the Supabase URL and service-role key are configured and the schema is applied.
+response until the Supabase URL, server-only key, and schema are configured.
 The WhatsApp inquiry path does not imply that an order was saved or a payment was made.
 
 ## 3. Build verification

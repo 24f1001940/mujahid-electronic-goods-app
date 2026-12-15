@@ -2,6 +2,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import Image from 'next/image';
 import {
   Search, Mic, Sun, Moon, Lock, Unlock, Eye, EyeOff, ShoppingCart,
   Trash2, Upload, Wrench, Package, QrCode, Layers, MapPin,
@@ -27,6 +28,7 @@ import { generateInvoicePDF } from '@/lib/pdfGenerator';
 import { syncDeviceWithCloud } from '@/lib/cloudSync';
 import { calculatePayment } from '@/lib/finance';
 import { compressImageFile } from '@/lib/imageUtils';
+import SafeImage from '@/components/SafeImage';
 import {
   ProductDetailModal,
   CustomerAuthWalletModal,
@@ -64,6 +66,7 @@ export default function MujahidElectronicApp() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const autoSyncTimer = useRef(null);
   const syncInFlight = useRef(false);
+  const syncRequestedWhileBusy = useRef(false);
   const isAdminRef = useRef(false);
   const isOnlineRef = useRef(isOnline);
 
@@ -221,7 +224,6 @@ export default function MujahidElectronicApp() {
       if (result.success) {
         await refreshAllData();
         setSyncStatusInfo({ state: 'synced', message: result.message, syncedAt: result.syncedAt || new Date().toISOString() });
-        fetchDbSchemaStatus();
         if (notify) showToast(result.message, 'success');
       } else {
         setSyncStatusInfo((prev) => ({ ...prev, state: 'error', message: result.message || 'Cloud sync failed' }));
@@ -231,15 +233,25 @@ export default function MujahidElectronicApp() {
     } finally {
       syncInFlight.current = false;
       setSyncingCloud(false);
+      if (syncRequestedWhileBusy.current) {
+        syncRequestedWhileBusy.current = false;
+        window.setTimeout(() => {
+          if (isAdminRef.current && isOnlineRef.current) runCloudSync();
+        }, 350);
+      }
     }
-  }, [refreshAllData, fetchDbSchemaStatus, showToast]);
+  }, [refreshAllData, showToast]);
 
   const scheduleAutoSync = useCallback(() => {
-    if (!isAdminRef.current || !isOnlineRef.current || syncInFlight.current) return;
+    if (!isAdminRef.current || !isOnlineRef.current) return;
+    if (syncInFlight.current) {
+      syncRequestedWhileBusy.current = true;
+      return;
+    }
     window.clearTimeout(autoSyncTimer.current);
     autoSyncTimer.current = window.setTimeout(() => {
       runCloudSync();
-    }, 1200);
+    }, 800);
   }, [runCloudSync]);
 
   // Client Initialization + Persistent Cart + Supabase Public Sync
@@ -334,9 +346,38 @@ export default function MujahidElectronicApp() {
     isAdminRef.current = isAdmin;
     if (!isAdmin) return undefined;
     scheduleAutoSync();
-    const interval = window.setInterval(scheduleAutoSync, 15000);
+    const interval = window.setInterval(scheduleAutoSync, 15000 + Math.floor(Math.random() * 5000));
     return () => window.clearInterval(interval);
   }, [isAdmin, scheduleAutoSync]);
+
+  useEffect(() => {
+    if (!isCatalogReady || isAdmin) return undefined;
+    let active = true;
+    let refreshInFlight = false;
+    const refreshPublicCatalog = async () => {
+      if (!active || refreshInFlight || document.visibilityState !== 'visible') return;
+      refreshInFlight = true;
+      try {
+        const response = await fetch('/api/catalog', { cache: 'no-store' });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!active || !Array.isArray(data.products)) return;
+        await safeMergePublicData({ productsSynced: true, products: data.products });
+        await refreshAllData();
+      } catch {
+        // Keep showing the last saved catalog when the shop or network is offline.
+      } finally {
+        refreshInFlight = false;
+      }
+    };
+    const interval = window.setInterval(refreshPublicCatalog, 30_000);
+    window.addEventListener('focus', refreshPublicCatalog);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshPublicCatalog);
+    };
+  }, [isAdmin, isCatalogReady, refreshAllData]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -408,6 +449,11 @@ export default function MujahidElectronicApp() {
     }
     return baseList;
   }, [products, searchQuery, selectedCategory, priceFilter, sortBy, isAdmin]);
+
+  const liveSelectedProduct = useMemo(() => {
+    if (!selectedProduct) return null;
+    return products.find((product) => Number(product.id) === Number(selectedProduct.id)) || selectedProduct;
+  }, [products, selectedProduct]);
 
   // ================= VOICE SEARCH =================
   const handleVoiceSearch = () => {
@@ -799,17 +845,24 @@ export default function MujahidElectronicApp() {
   // ================= COMPRESSED IMAGE & INLINE STOCK HANDLERS =================
   const handleUpdateProductImage = async (productId, event) => {
     const files = Array.from(event.target.files || []);
+    event.target.value = '';
     if (files.length === 0) return;
-    const compressedList = await Promise.all(files.slice(0, 4).map((f) => compressImageFile(f)));
-    const existing = await db.products.get(productId);
-    const mergedGallery = Array.from(new Set([...compressedList, ...(existing?.images || [])])).slice(0, 5);
-    await db.products.update(productId, {
-      image: compressedList[0],
-      images: mergedGallery,
-      updatedAt: new Date().toISOString()
-    });
-    await refreshAllData();
-    scheduleAutoSync();
+    try {
+      const compressedList = await Promise.all(files.slice(0, 4).map((file) => compressImageFile(file)));
+      const existing = await db.products.get(productId);
+      const mergedGallery = Array.from(new Set([...compressedList, ...(existing?.images || [])])).slice(0, 5);
+      await db.products.update(productId, {
+        image: compressedList[0],
+        images: mergedGallery,
+        updatedAt: new Date().toISOString(),
+        syncStatus: 'PENDING_SYNC'
+      });
+      await refreshAllData();
+      scheduleAutoSync();
+      showToast(`${compressedList.length} product photo${compressedList.length === 1 ? '' : 's'} saved. Syncing to other devices.`, 'success');
+    } catch (error) {
+      showToast(error.message || 'The product photo could not be saved.', 'error');
+    }
   };
 
   const handleQuickStockAdjust = async (prod, delta) => {
@@ -858,7 +911,10 @@ export default function MujahidElectronicApp() {
     await db.transaction('rw', db.products, db.stockMovements, async () => {
       await db.products.update(editingProduct.id, {
         name: editingProduct.name.trim() || existing.name,
+        hi: String(editingProduct.hi || '').trim() || editingProduct.name.trim() || existing.name,
+        ur: String(editingProduct.ur || '').trim() || editingProduct.name.trim() || existing.name,
         category: editingProduct.category.trim() || existing.category,
+        keywords: editingProduct.keywords || '',
         displayPrice: nextDisplayPrice,
         mrp: nextMrp,
         minPrice: Math.max(0, Number(editingProduct.minPrice) || 0),
@@ -1614,7 +1670,7 @@ export default function MujahidElectronicApp() {
       images: newProd.images?.length ? newProd.images : [],
       isDeleted: false,
       updatedAt: nowIso,
-      syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
+      syncStatus: 'PENDING_SYNC'
     });
 
     await db.stockMovements.add({
@@ -1734,9 +1790,12 @@ export default function MujahidElectronicApp() {
             }}
             className="brand-lockup flex items-center gap-3 cursor-pointer min-w-0 max-w-full"
           >
-            <img
+            <Image
               src="/favicon.ico"
               alt={`${SHOP_CONFIG.name} icon`}
+              width={44}
+              height={44}
+              unoptimized
               className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-emerald-500/30 shadow-md shrink-0 object-cover"
             />
             <div className="min-w-0 flex-1">
@@ -1983,7 +2042,7 @@ export default function MujahidElectronicApp() {
 
                           <div className="cursor-pointer" onClick={() => setSelectedProduct(prod)}>
                             <div className="catalog-card-media relative h-44 w-full bg-slate-100 dark:bg-slate-900 overflow-hidden">
-                              <img src={prod.image || '/product-placeholder.svg'} alt={prod.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                              <SafeImage src={prod.image} alt={prod.name} className="w-full h-full object-contain p-3 group-hover:scale-[1.03] transition duration-300" />
                               {discountPct > 0 && (
                                 <span className="absolute top-2.5 left-2.5 text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white shadow">
                                   {discountPct}% OFF
@@ -2372,7 +2431,7 @@ export default function MujahidElectronicApp() {
                       return (
                         <div key={prod.id} className={`admin-product-card bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between ${outOfStock ? 'opacity-60' : ''}`}>
                           <div className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" onClick={() => !outOfStock && addToCart(prod)}>
-                            <img src={prod.image || '/product-placeholder.svg'} alt={prod.name} className="w-14 h-14 rounded-xl object-cover shrink-0" />
+                            <SafeImage src={prod.image} alt={prod.name} className="w-14 h-14 rounded-xl object-contain shrink-0 bg-white" />
                             <div className="min-w-0">
                               <h4 className="font-bold text-xs sm:text-sm truncate">{getProductName(prod)}</h4>
                               <p className="text-[11px] text-slate-400">
@@ -2560,7 +2619,7 @@ export default function MujahidElectronicApp() {
                                 <p className="font-bold">{activeQr.name}</p>
                                 <p className="text-emerald-500 text-[11px]">{activeQr.upiId}</p>
                               </div>
-                              <img src={posDynamicQrUrl} alt="UPI QR" className="w-16 h-16 rounded bg-white p-1 border" />
+                              <Image src={posDynamicQrUrl} alt="UPI QR" width={64} height={64} unoptimized className="w-16 h-16 rounded bg-white p-1 border" />
                             </div>
                           </div>
                         )}
@@ -2706,6 +2765,10 @@ export default function MujahidElectronicApp() {
                     <h3 className="font-bold text-base">➕ Add Product (Date + MRP + Photos)</h3>
                     <input type="text" placeholder="Product Name" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input type="text" placeholder="Category" value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" lang="hi" placeholder="Hindi product name (optional)" value={newProd.hi} onChange={(e) => setNewProd({ ...newProd, hi: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="text" lang="ur" dir="rtl" placeholder="Urdu product name (optional)" value={newProd.ur} onChange={(e) => setNewProd({ ...newProd, ur: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    </div>
                     <input type="text" placeholder="Search Tags (ahu, nb15, tar)" value={newProd.keywords} onChange={(e) => setNewProd({ ...newProd, keywords: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
                       <input type="number" placeholder="Selling Price ₹" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
@@ -2740,14 +2803,28 @@ export default function MujahidElectronicApp() {
                           className="hidden"
                           onChange={async (e) => {
                             const files = Array.from(e.target.files || []);
+                            e.target.value = '';
                             if (files.length > 0) {
-                              const compressed = await Promise.all(files.slice(0, 4).map((f) => compressImageFile(f)));
-                              setNewProd({ ...newProd, image: compressed[0], images: compressed });
+                              try {
+                                const compressed = await Promise.all(files.slice(0, 4).map((file) => compressImageFile(file)));
+                                setNewProd((current) => ({ ...current, image: compressed[0], images: compressed }));
+                                showToast(`${compressed.length} product photo${compressed.length === 1 ? '' : 's'} ready.`, 'success');
+                              } catch (error) {
+                                showToast(error.message || 'The product photo could not be opened.', 'error');
+                              }
                             }
                           }}
                         />
                       </label>
-                      {newProd.images?.length > 0 && <p className="text-[11px] text-emerald-400 mt-1">✓ {newProd.images.length} photo(s) ready</p>}
+                      {newProd.images?.length > 0 && (
+                        <div className="mt-2 grid grid-cols-4 gap-2" aria-label="Selected product photos">
+                          {newProd.images.map((image, index) => (
+                            <div key={`${index}-${image.length}`} className="h-16 overflow-hidden rounded-lg border border-emerald-500/30 bg-white">
+                              <SafeImage src={image} alt={`Selected product photo ${index + 1}`} className="w-full h-full object-contain" />
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Product</button>
                   </form>
@@ -2759,7 +2836,7 @@ export default function MujahidElectronicApp() {
                       return (
                         <div key={p.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
-                            <img src={p.image || '/product-placeholder.svg'} alt={p.name} className="w-14 h-14 rounded-xl object-cover border" />
+                            <SafeImage src={p.image} alt={p.name} className="w-14 h-14 rounded-xl object-contain border bg-white" />
                             <div>
                               <h4 className="font-bold text-sm">{p.name}</h4>
                               <p className="text-[11px] text-slate-400">Arrival: <span className="text-emerald-400 font-semibold">{p.arrivalDate || 'Shop Stock'}</span></p>
@@ -2968,9 +3045,14 @@ export default function MujahidElectronicApp() {
                         className="hidden"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (file) {
-                            const compressed = await compressImageFile(file, 500, 0.72);
-                            setNewQr({ ...newQr, customQrImage: compressed });
+                            try {
+                              const compressed = await compressImageFile(file, 500, 0.72);
+                              setNewQr((current) => ({ ...current, customQrImage: compressed }));
+                            } catch (error) {
+                              showToast(error.message || 'The QR photo could not be opened.', 'error');
+                            }
                           }
                         }}
                       />
@@ -2982,7 +3064,7 @@ export default function MujahidElectronicApp() {
                   ) : qrs.map(q => (
                     <div key={q.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                       <div className="flex items-center gap-3">
-                        {q.customQrImage && <img src={q.customQrImage} alt={q.name} className="w-10 h-10 rounded bg-white p-0.5 object-contain" />}
+                        {q.customQrImage && <SafeImage src={q.customQrImage} alt={`${q.name} QR code`} className="w-10 h-10 rounded bg-white p-0.5 object-contain" />}
                         <span><b>{q.name}</b> ({q.upiId})</span>
                       </div>
                       <button onClick={async () => { await softDeleteRecord(db.qrs, q.id); await refreshAllData(); scheduleAutoSync(); }} className="text-red-400 font-bold cursor-pointer">Delete</button>
@@ -3120,6 +3202,16 @@ export default function MujahidElectronicApp() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Hindi Name</label>
+                <input lang="hi" value={editingProduct.hi || ''} onChange={(e) => setEditingProduct({ ...editingProduct, hi: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Urdu Name</label>
+                <input lang="ur" dir="rtl" value={editingProduct.ur || ''} onChange={(e) => setEditingProduct({ ...editingProduct, ur: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
                 <label className="text-[10px] text-slate-400 font-bold uppercase">Category</label>
                 <input value={editingProduct.category || ''} onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
               </div>
@@ -3153,6 +3245,10 @@ export default function MujahidElectronicApp() {
               </div>
             </div>
             <div>
+              <label className="text-[10px] text-slate-400 font-bold uppercase">Search Tags</label>
+              <input value={editingProduct.keywords || ''} onChange={(e) => setEditingProduct({ ...editingProduct, keywords: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            </div>
+            <div>
               <label className="text-[10px] text-slate-400 font-bold uppercase">Description</label>
               <textarea rows={2} value={editingProduct.description || ''} onChange={(e) => setEditingProduct({ ...editingProduct, description: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
             </div>
@@ -3165,11 +3261,11 @@ export default function MujahidElectronicApp() {
 
       {/* ==================== PRODUCT DETAIL MODAL ==================== */}
       <ProductDetailModal
-        key={selectedProduct?.id || 'no-product'}
-        product={selectedProduct}
+        key={liveSelectedProduct?.id || 'no-product'}
+        product={liveSelectedProduct}
         allProducts={products}
-        cartQty={selectedProduct ? (publicCart.find(i => i.id === selectedProduct.id)?.qty || 0) : 0}
-        isWishlisted={selectedProduct ? wishlistIds.includes(selectedProduct.id) : false}
+        cartQty={liveSelectedProduct ? (publicCart.find(i => i.id === liveSelectedProduct.id)?.qty || 0) : 0}
+        isWishlisted={liveSelectedProduct ? wishlistIds.includes(liveSelectedProduct.id) : false}
         onToggleWishlist={toggleWishlist}
         onClose={() => setSelectedProduct(null)}
         onSelectProduct={(p) => setSelectedProduct(p)}
@@ -3284,9 +3380,12 @@ export default function MujahidElectronicApp() {
 
             {publicCartFinalTotal > 0 ? (
               <div className="bg-slate-100 dark:bg-slate-900/70 p-3 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700 text-xs">
-                <img
+                <Image
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(`upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${publicCartFinalTotal}&cu=INR`)}`}
                   alt="Shop UPI QR"
+                  width={80}
+                  height={80}
+                  unoptimized
                   className="w-20 h-20 rounded bg-white p-1 border shrink-0"
                 />
                 <div className="flex-1 space-y-1.5">

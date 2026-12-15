@@ -2,11 +2,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import {
   X, ShieldCheck, Star, Wallet, Gift, MapPin,
   ChevronLeft, ChevronRight, User, CheckCircle2, Heart, Plus, Minus
 } from 'lucide-react';
 import { SHOP_CONFIG } from '@/lib/db';
+import SafeImage from '@/components/SafeImage';
 
 export function getPricingMeta(prod) {
   const price = Number(prod?.displayPrice) || 0;
@@ -91,7 +93,7 @@ export function ProductDetailModal({
             {/* Multi-Image Gallery */}
             <div className="space-y-3">
               <div className="relative h-64 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                <img src={gallery[safeImgIdx] || product.image || '/product-placeholder.svg'} alt={product.name} className="w-full h-full object-contain" />
+                <SafeImage src={gallery[safeImgIdx] || product.image} alt={product.name} className="w-full h-full object-contain p-2" />
                 {discountPct > 0 && (
                   <span className="absolute top-3 left-3 bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-full shadow">
                     {discountPct}% OFF
@@ -132,7 +134,7 @@ export function ProductDetailModal({
                         idx === safeImgIdx ? 'border-emerald-500' : 'border-transparent opacity-60'
                       }`}
                     >
-                      <img src={imgUrl} alt={`${product.name} preview ${idx + 1}`} className="w-full h-full object-cover" />
+                      <SafeImage src={imgUrl} alt={`${product.name} preview ${idx + 1}`} className="w-full h-full object-contain p-1" />
                     </button>
                   ))}
                 </div>
@@ -240,7 +242,7 @@ export function ProductDetailModal({
                       onClick={() => { setActiveImgIdx(0); onSelectProduct(sim); }}
                       className="text-left p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition cursor-pointer"
                     >
-                      <img src={sim.image || '/product-placeholder.svg'} alt={sim.name} className="w-full h-24 object-cover rounded-xl mb-2" />
+                      <SafeImage src={sim.image} alt={sim.name} className="w-full h-24 object-contain rounded-xl mb-2 bg-white" />
                       <p className="text-xs font-bold line-clamp-2">{getProductName(sim)}</p>
                       <div className="flex items-baseline gap-1.5 mt-1">
                         <span className="text-xs font-black text-emerald-500">₹{simMeta.price}</span>
@@ -447,7 +449,7 @@ export function CustomerAuthWalletModal({
                 ) : wishlistProducts.map((p) => (
                   <div key={p.id} className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => { onClose(); onSelectProduct(p); }}>
-                      <img src={p.image || '/product-placeholder.svg'} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
+                      <SafeImage src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-contain bg-white" />
                       <div>
                         <p className="font-bold line-clamp-1">{p.name}</p>
                         <p className="text-emerald-500 font-black">₹{p.displayPrice}</p>
@@ -476,9 +478,12 @@ export function CustomerAuthWalletModal({
                     <Wallet className="w-4 h-4" /> Add Money to Wallet (Admin Verified)
                   </p>
                   <div className="flex items-center gap-3 bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <img
+                    <Image
                       src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${shopUpiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${Number(topupAmount) || 100}&cu=INR`)}`}
                       alt="Topup QR"
+                      width={64}
+                      height={64}
+                      unoptimized
                       className="w-16 h-16 rounded bg-white p-1 shrink-0"
                     />
                     <div className="flex-1 space-y-1.5">
