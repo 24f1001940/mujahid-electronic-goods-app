@@ -1,5 +1,6 @@
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
+import { inspectSupabaseSchema } from './schemaStatus.js';
 
 export const ALL_MEG_TABLES = [
   'meg_products',
@@ -79,30 +80,5 @@ export async function checkSupabaseSchema() {
     };
   }
   const supabase = getAdminSupabase();
-  const [entries, controlResult] = await Promise.all([
-    ALL_MEG_TABLES.map(async (table) => {
-      const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
-      return [
-        table,
-        error
-          ? { ok: false, count: 0, error: error.message }
-          : { ok: true, count: count ?? 0 }
-      ];
-    }),
-    supabase.from('meg_sync_control').select('*', { count: 'exact', head: true })
-  ]);
-  const tables = Object.fromEntries(entries);
-  const missingTables = entries.filter(([, status]) => !status.ok).map(([name]) => name);
-  const syncControl = controlResult.error
-    ? { ok: false, count: 0, error: controlResult.error.message }
-    : { ok: true, count: controlResult.count ?? 0 };
-  if (!syncControl.ok) missingTables.push('meg_sync_control');
-  return {
-    configured: true,
-    host: getSupabaseHost(),
-    ready: missingTables.length === 0,
-    missingTables,
-    tables,
-    syncControl
-  };
+  return inspectSupabaseSchema(supabase, ALL_MEG_TABLES, getSupabaseHost());
 }
