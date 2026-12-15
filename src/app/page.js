@@ -62,6 +62,8 @@ export default function MujahidElectronicApp() {
   const [syncStatusInfo, setSyncStatusInfo] = useState({ state: 'idle', message: '', syncedAt: '' });
   const [dbSchemaStatus, setDbSchemaStatus] = useState(null);
   const [repairingSchema, setRepairingSchema] = useState(false);
+  const [wipeConfirmationOpen, setWipeConfirmationOpen] = useState(false);
+  const [wipeConfirmationText, setWipeConfirmationText] = useState('');
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
   const [todayStr, setTodayStr] = useState('');
@@ -1598,8 +1600,9 @@ export default function MujahidElectronicApp() {
   };
 
   const handleWipeEverythingForHandover = async () => {
-    const check = prompt('⚠️ DANGER: Type DELETE to wipe 100% of the local & cloud database to start from complete zero:');
-    if (check !== 'DELETE') return;
+    if (wipeConfirmationText.trim() !== 'DELETE') return;
+    setWipeConfirmationOpen(false);
+    setWipeConfirmationText('');
     setRepairingSchema(true);
     try {
       const res = await fetch('/api/admin/init-schema', {
@@ -3179,7 +3182,16 @@ export default function MujahidElectronicApp() {
                     <h3 className="font-black text-red-500 text-sm">Reset & Re-Seed Database</h3>
                     <button onClick={handleResetAndSeedAll} disabled={repairingSchema} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🔄 Fresh Reset & Seed Cloud + Local</button>
                     <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Test Bills Only</button>
-                    <button onClick={handleWipeEverythingForHandover} disabled={repairingSchema} className="w-full bg-red-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🗑️ Delete 100% All DB</button>
+                    <button
+                      onClick={() => {
+                        setWipeConfirmationText('');
+                        setWipeConfirmationOpen(true);
+                      }}
+                      disabled={repairingSchema}
+                      className="w-full bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                    >
+                      🗑️ Delete 100% All DB
+                    </button>
                     <button onClick={handleReloadDemoData} className="w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">↺ Reload Default Products</button>
                   </div>
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-2.5">
@@ -3236,6 +3248,86 @@ export default function MujahidElectronicApp() {
             </button>
           </nav>
         </>
+      )}
+
+      {wipeConfirmationOpen && (
+        <div
+          className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !repairingSchema) {
+              setWipeConfirmationOpen(false);
+              setWipeConfirmationText('');
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="wipe-confirmation-title"
+            aria-describedby="wipe-confirmation-description"
+            className="w-full max-w-md rounded-3xl border border-red-500/30 bg-white dark:bg-slate-900 p-6 shadow-2xl animate-fade-in"
+          >
+            <div className="flex items-start gap-4">
+              <div className="shrink-0 rounded-2xl bg-red-500/10 p-3 text-red-500">
+                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 id="wipe-confirmation-title" className="text-lg font-black text-slate-900 dark:text-white">
+                  Permanently clear shop data?
+                </h2>
+                <p id="wipe-confirmation-description" className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                  This clears all 17 cloud business tables and this device, including products, customer accounts, orders,
+                  invoices, stock, repairs, coupons, and payment QRs. Other devices clear their old cache on the next sync.
+                  You will need to add products and payment QRs again.
+                </p>
+                <p className="mt-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  A small sync-control marker stays in place so old device data cannot return.
+                </p>
+              </div>
+            </div>
+
+            <form
+              className="mt-6 space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleWipeEverythingForHandover();
+              }}
+            >
+              <label htmlFor="wipe-confirmation-input" className="block text-sm font-bold text-slate-800 dark:text-slate-200">
+                Type <span className="font-black tracking-widest text-red-500">DELETE</span> to continue
+              </label>
+              <input
+                id="wipe-confirmation-input"
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                value={wipeConfirmationText}
+                onChange={(event) => setWipeConfirmationText(event.target.value)}
+                placeholder="Type DELETE"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-bold uppercase tracking-wider text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWipeConfirmationOpen(false);
+                    setWipeConfirmationText('');
+                  }}
+                  className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={wipeConfirmationText.trim() !== 'DELETE' || repairingSchema}
+                  className="rounded-xl bg-red-600 px-4 py-3 text-sm font-black text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Permanently delete all data
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       {/* ==================== ADMIN EDIT PRODUCT MODAL ==================== */}
