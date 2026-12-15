@@ -201,6 +201,17 @@ export default function MujahidElectronicApp() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4500);
   }, []);
 
+  const clearClientDataAfterCloudReset = useCallback(() => {
+    setCart([]);
+    setPublicCart([]);
+    setWishlistIds([]);
+    setCurrentCustomer(null);
+    setUseWalletInCart(false);
+    setPublicCustomerName('');
+    setPublicCustomerPhone('');
+    setPublicCustomerAddress('');
+  }, []);
+
   const fetchDbSchemaStatus = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/db-status', { cache: 'no-store' });
@@ -224,6 +235,7 @@ export default function MujahidElectronicApp() {
     try {
       const result = await syncDeviceWithCloud({ replaceCloud });
       if (result.success) {
+        if (result.resetApplied) clearClientDataAfterCloudReset();
         await refreshAllData();
         setSyncStatusInfo({ state: 'synced', message: result.message, syncedAt: result.syncedAt || new Date().toISOString() });
         if (notify) showToast(result.message, 'success');
@@ -242,7 +254,7 @@ export default function MujahidElectronicApp() {
         }, 350);
       }
     }
-  }, [refreshAllData, showToast]);
+  }, [clearClientDataAfterCloudReset, refreshAllData, showToast]);
 
   const scheduleAutoSync = useCallback(() => {
     if (!isAdminRef.current || !isOnlineRef.current) return;
@@ -281,7 +293,8 @@ export default function MujahidElectronicApp() {
         const pubRes = await fetch(`/api/public-sync?phone=${encodeURIComponent(savedPhone)}`, { cache: 'no-store' });
         const pubData = await pubRes.json();
         if (pubData.success || pubData.productsSynced || pubData.couponsSynced || pubData.qrsSynced) {
-          await safeMergePublicData(pubData);
+          const resetApplied = await safeMergePublicData(pubData);
+          if (resetApplied) clearClientDataAfterCloudReset();
           await refreshAllData();
         }
       } catch (error) {
@@ -339,7 +352,7 @@ export default function MujahidElectronicApp() {
       window.removeEventListener('focus', handleFocus);
       window.clearTimeout(autoSyncTimer.current);
     };
-  }, [refreshAllData, scheduleAutoSync, runCloudSync, fetchDbSchemaStatus]);
+  }, [refreshAllData, scheduleAutoSync, runCloudSync, fetchDbSchemaStatus, clearClientDataAfterCloudReset]);
 
   // Auto-save Public Cart to localStorage whenever it changes
   useEffect(() => {
@@ -368,7 +381,12 @@ export default function MujahidElectronicApp() {
         if (!response.ok) return;
         const data = await response.json();
         if (!active || !Array.isArray(data.products)) return;
-        await safeMergePublicData({ productsSynced: true, products: data.products });
+        const resetApplied = await safeMergePublicData({
+          productsSynced: true,
+          products: data.products,
+          syncEpoch: data.syncEpoch
+        });
+        if (resetApplied) clearClientDataAfterCloudReset();
         await refreshAllData();
       } catch {
         // Keep showing the last saved catalog when the shop or network is offline.
@@ -383,7 +401,7 @@ export default function MujahidElectronicApp() {
       window.clearInterval(interval);
       window.removeEventListener('focus', refreshPublicCatalog);
     };
-  }, [isAdmin, isCatalogReady, refreshAllData]);
+  }, [isAdmin, isCatalogReady, refreshAllData, clearClientDataAfterCloudReset]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1584,17 +1602,29 @@ export default function MujahidElectronicApp() {
     if (check !== 'DELETE') return;
     setRepairingSchema(true);
     try {
-      await wipeEntireDatabaseClean();
-      setCart([]);
-      await fetch('/api/admin/init-schema', {
+      const res = await fetch('/api/admin/init-schema', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'reset_all', seedDefaults: false })
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Cloud reset failed. This device was not cleared.', 'error');
+        return;
+      }
+
+      await wipeEntireDatabaseClean();
+      localStorage.setItem('meg_cloud_epoch', String(data.syncEpoch || 0));
+      localStorage.removeItem('meg_customer_phone');
+      localStorage.removeItem('meg_public_cart');
+      localStorage.removeItem('meg_wishlist');
+      setCart([]);
+      clearClientDataAfterCloudReset();
       await refreshAllData();
       await fetchDbSchemaStatus();
-      await replaceCloudWithLocalData();
-      showToast('Database 100% wiped clean across local & cloud!', 'success');
+      showToast('All 17 cloud tables are empty. Other devices will clear on their next sync.', 'success');
+    } catch (err) {
+      showToast(`Database reset failed: ${err.message}`, 'error');
     } finally {
       setRepairingSchema(false);
     }
@@ -1627,8 +1657,6 @@ export default function MujahidElectronicApp() {
     if (!confirm('Reset ALL 17 cloud tables + local storage and re-seed fresh default shop products, QRs, raw materials, and coupons?')) return;
     setRepairingSchema(true);
     try {
-      await wipeEntireDatabaseClean();
-      setCart([]);
       const res = await fetch('/api/admin/init-schema', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1639,6 +1667,13 @@ export default function MujahidElectronicApp() {
         showToast(data.message || 'Could not reset & seed cloud database.', 'error');
         return;
       }
+      await wipeEntireDatabaseClean();
+      localStorage.setItem('meg_cloud_epoch', String(data.syncEpoch || 0));
+      localStorage.removeItem('meg_customer_phone');
+      localStorage.removeItem('meg_public_cart');
+      localStorage.removeItem('meg_wishlist');
+      setCart([]);
+      clearClientDataAfterCloudReset();
       localStorage.removeItem('meg_clean_slate');
       setDbSchemaStatus(data.schema || null);
       await runCloudSync({ notify: false });

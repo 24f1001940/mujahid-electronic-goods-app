@@ -3,6 +3,7 @@ import Dexie from 'dexie';
 import { PUBLIC_INITIAL_PRODUCTS } from './publicProducts.js';
 import { PRODUCT_IMAGE_FALLBACK } from './imageUtils.js';
 import { hashCustomerPassword, isCustomerPasswordHash } from './customerPassword.js';
+import { isStaleSyncEpoch, normalizeSyncEpoch } from './syncEpoch.js';
 
 export const SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 
@@ -184,6 +185,21 @@ export async function replaceTableByUniqueKey(table, rows, uniqueField) {
 export async function safeMergePublicData(pubData) {
   if (!pubData) return;
 
+  const cloudEpoch = normalizeSyncEpoch(pubData.syncEpoch);
+  const localEpoch = typeof window === 'undefined'
+    ? 0
+    : normalizeSyncEpoch(localStorage.getItem('meg_cloud_epoch'));
+  const resetApplied = isStaleSyncEpoch(localEpoch, cloudEpoch);
+  if (resetApplied && typeof window !== 'undefined') {
+    await wipeEntireDatabaseClean();
+    localStorage.removeItem('meg_customer_phone');
+    localStorage.removeItem('meg_public_cart');
+    localStorage.removeItem('meg_wishlist');
+  }
+  if (typeof window !== 'undefined' && cloudEpoch >= localEpoch) {
+    localStorage.setItem('meg_cloud_epoch', String(cloudEpoch));
+  }
+
   if (pubData.productsSynced && Array.isArray(pubData.products)) {
     const existingProducts = await db.products.toArray();
     const existingMap = new Map(existingProducts.map((p) => [Number(p.id), p]));
@@ -259,6 +275,7 @@ export async function safeMergePublicData(pubData) {
   if (Array.isArray(pubData.redeemRequests) && pubData.redeemRequests.length > 0) {
     await db.redeemRequests.bulkPut(pubData.redeemRequests);
   }
+  return resetApplied;
 }
 
 // Soft-delete so deletions sync across all devices instead of coming back from cloud

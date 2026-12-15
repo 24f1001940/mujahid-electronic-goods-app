@@ -96,4 +96,6 @@ test('supabase/schema.sql defines all 17 sync tables with RLS enabled', () => {
     assert.ok(schema.includes(`create table if not exists ${table}`), `Missing create table for ${table}`);
     assert.ok(schema.includes(`alter table ${table} enable row level security`), `Missing RLS for ${table}`);
   }
+  assert.ok(schema.includes('create table if not exists meg_sync_control'), 'Missing global reset control table');
+  assert.ok(schema.includes('alter table meg_sync_control enable row level security'), 'Missing RLS for reset control table');
 });

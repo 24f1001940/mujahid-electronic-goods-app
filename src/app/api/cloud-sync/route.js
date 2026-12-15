@@ -3,8 +3,9 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
-import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 import { hashCustomerPassword, isCustomerPasswordHash } from '@/lib/customerPassword';
+import { isStaleSyncEpoch, normalizeSyncEpoch } from '@/lib/syncEpoch';
 
 const SEED_EPOCH_MS = Date.parse('1970-01-01T00:00:00.000Z');
 
@@ -67,6 +68,11 @@ async function sanitizeCustomerRow(row) {
   return { row: { ...row, payload }, changed: false };
 }
 
+async function syncEpochIsActive(expectedEpoch) {
+  const state = await getCloudSyncState();
+  return !state.resetting && state.epoch === expectedEpoch;
+}
+
 function validateSyncBody(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Sync payload must be an object.';
   for (const [_table, localKey, remoteKey] of TABLES) {
@@ -114,15 +120,23 @@ export async function POST(request) {
   const validationError = validateSyncBody(body);
   if (validationError) return failure(validationError, 400);
 
-  const replaceCloud = body.replaceCloud === true;
+  const requestedReplaceCloud = body.replaceCloud === true;
 
   try {
     const supabase = getAdminSupabase();
     const result = {};
     let schemaEnsured = false;
+    const syncState = await getCloudSyncState();
+    if (syncState.resetting) return failure('The shop database is resetting. Retry shortly.', 503);
+    const cloudEpoch = syncState.epoch;
+    const resetApplied = isStaleSyncEpoch(body.syncEpoch, cloudEpoch);
+    const replaceCloud = requestedReplaceCloud && !resetApplied;
 
     for (const [table, localKey, remoteKey] of TABLES) {
-      let rows = body[localKey] ?? [];
+      if (!(await syncEpochIsActive(cloudEpoch))) {
+        return failure('The shop database reset while syncing. Retry shortly.', 503);
+      }
+      let rows = resetApplied ? [] : body[localKey] ?? [];
       if (table === 'meg_customers' && rows.length > 0) {
         rows = (await Promise.all(rows.map(sanitizeCustomerRow))).map((entry) => entry.row);
       }
@@ -145,6 +159,9 @@ export async function POST(request) {
         const normalizedRemote = await Promise.all(remoteRows.map(sanitizeCustomerRow));
         const migrationRows = normalizedRemote.filter((entry) => entry.changed).map((entry) => entry.row);
         if (migrationRows.length > 0) {
+          if (!(await syncEpochIsActive(cloudEpoch))) {
+            return failure('The shop database reset while syncing. Retry shortly.', 503);
+          }
           const { error: migrationError } = await supabase.from(table).upsert(migrationRows);
           if (migrationError) throw new Error(`Customer password migration failed: ${migrationError.message}`);
         }
@@ -154,10 +171,16 @@ export async function POST(request) {
       if (replaceCloud) {
         const existingKeys = (remoteRows || []).map((r) => r[remoteKey]);
         if (existingKeys.length > 0) {
+          if (!(await syncEpochIsActive(cloudEpoch))) {
+            return failure('The shop database reset while syncing. Retry shortly.', 503);
+          }
           const { error: delError } = await supabase.from(table).delete().in(remoteKey, existingKeys);
           if (delError) throw new Error(`Table "${table}" clear failed: ${delError.message}`);
         }
         if (rows.length > 0) {
+          if (!(await syncEpochIsActive(cloudEpoch))) {
+            return failure('The shop database reset while syncing. Retry shortly.', 503);
+          }
           const { error: insError } = await supabase.from(table).upsert(rows);
           if (insError) throw new Error(`Table "${table}" restore failed: ${insError.message}`);
         }
@@ -190,6 +213,9 @@ export async function POST(request) {
           });
 
         if (rowsToUpsert.length > 0) {
+          if (!(await syncEpochIsActive(cloudEpoch))) {
+            return failure('The shop database reset while syncing. Retry shortly.', 503);
+          }
           const { error: upsertError } = await supabase.from(table).upsert(rowsToUpsert);
           if (upsertError) {
             throw new Error(`Table "${table}" upsert failed: ${upsertError.message}`);
@@ -201,6 +227,9 @@ export async function POST(request) {
       if (selectError) {
         throw new Error(`Table "${table}" select failed: ${selectError.message}`);
       }
+      if (!(await syncEpochIsActive(cloudEpoch))) {
+        return failure('The shop database reset while syncing. Retry shortly.', 503);
+      }
       result[localKey] = (syncedRows || []).map((row) => {
         if (localKey !== 'customers') return row.payload;
         const payload = { ...row.payload };
@@ -210,6 +239,8 @@ export async function POST(request) {
     }
 
     result.syncedAt = new Date().toISOString();
+    result.syncEpoch = normalizeSyncEpoch(cloudEpoch);
+    result.resetApplied = resetApplied;
     return NextResponse.json(result, { headers: NO_STORE });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Unknown database error';

@@ -73,12 +73,13 @@ export async function checkSupabaseSchema() {
       configured: false,
       host: null,
       ready: false,
-      missingTables: ALL_MEG_TABLES,
-      tables: {}
+      missingTables: [...ALL_MEG_TABLES, 'meg_sync_control'],
+      tables: {},
+      syncControl: { ok: false, count: 0, error: 'Supabase is not configured.' }
     };
   }
   const supabase = getAdminSupabase();
-  const entries = await Promise.all(
+  const [entries, controlResult] = await Promise.all([
     ALL_MEG_TABLES.map(async (table) => {
       const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
       return [
@@ -87,15 +88,21 @@ export async function checkSupabaseSchema() {
           ? { ok: false, count: 0, error: error.message }
           : { ok: true, count: count ?? 0 }
       ];
-    })
-  );
+    }),
+    supabase.from('meg_sync_control').select('*', { count: 'exact', head: true })
+  ]);
   const tables = Object.fromEntries(entries);
   const missingTables = entries.filter(([, status]) => !status.ok).map(([name]) => name);
+  const syncControl = controlResult.error
+    ? { ok: false, count: 0, error: controlResult.error.message }
+    : { ok: true, count: controlResult.count ?? 0 };
+  if (!syncControl.ok) missingTables.push('meg_sync_control');
   return {
     configured: true,
     host: getSupabaseHost(),
     ready: missingTables.length === 0,
     missingTables,
-    tables
+    tables,
+    syncControl
   };
 }

@@ -106,6 +106,15 @@ create table if not exists meg_wallet_topups (
   updated_at timestamptz not null default now()
 );
 
+-- Kept outside the 17 business tables so remote resets can invalidate offline device caches.
+create table if not exists meg_sync_control (
+  id text primary key,
+  epoch bigint not null default 0,
+  resetting boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table meg_sync_control add column if not exists resetting boolean not null default false;
+
 create index if not exists meg_products_updated_at_idx on meg_products (updated_at);
 create index if not exists meg_invoices_updated_at_idx on meg_invoices (updated_at);
 create index if not exists meg_orders_updated_at_idx on meg_orders (updated_at);
@@ -127,6 +136,7 @@ alter table meg_coupons enable row level security;
 alter table meg_review_requests enable row level security;
 alter table meg_redeem_requests enable row level security;
 alter table meg_wallet_topups enable row level security;
+alter table meg_sync_control enable row level security;
 
 NOTIFY pgrst, 'reload schema';
 `;
@@ -237,15 +247,76 @@ export async function seedCloudStarterData() {
   }
 }
 
+export async function getCloudSyncState() {
+  const supabase = getAdminSupabase();
+  let { data, error } = await supabase
+    .from('meg_sync_control')
+    .select('epoch, resetting')
+    .eq('id', 'global')
+    .maybeSingle();
+  if (error && isMissingTableError(error) && isPostgresConfigured()) {
+    await ensureMegSchema();
+    const retry = await supabase
+      .from('meg_sync_control')
+      .select('epoch, resetting')
+      .eq('id', 'global')
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+  if (error && isMissingTableError(error) && !isPostgresConfigured()) {
+    return { epoch: 0, resetting: false };
+  }
+  if (error) throw new Error(`Cloud sync control read failed: ${error.message}`);
+  return {
+    epoch: Number.isSafeInteger(Number(data?.epoch)) && Number(data?.epoch) > 0 ? Number(data.epoch) : 0,
+    resetting: data?.resetting === true
+  };
+}
+
+export async function getCloudSyncEpoch() {
+  return (await getCloudSyncState()).epoch;
+}
+
+async function beginCloudReset() {
+  const state = await getCloudSyncState();
+  const { error } = await getAdminSupabase().from('meg_sync_control').upsert({
+    id: 'global',
+    epoch: state.epoch,
+    resetting: true,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw new Error(`Cloud reset lock failed: ${error.message}`);
+  return state.epoch;
+}
+
+async function finishCloudReset(previousEpoch) {
+  const syncEpoch = previousEpoch + 1;
+  const { error } = await getAdminSupabase().from('meg_sync_control').upsert({
+    id: 'global',
+    epoch: syncEpoch,
+    resetting: false,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw new Error(`Cloud reset marker update failed: ${error.message}`);
+  return syncEpoch;
+}
+
 export async function resetAndSeedMegDatabase({ seedDefaults = true } = {}) {
+  await ensureMegSchema();
+  const previousEpoch = await beginCloudReset();
+  // Let active sync requests observe the lock before any business table is dropped.
+  await new Promise((resolve) => setTimeout(resolve, 300));
   const dropSql = `DROP TABLE IF EXISTS ${ALL_MEG_TABLES.join(', ')} CASCADE;`;
   await runSql(`${dropSql}\n${SCHEMA_SQL}`);
   if (seedDefaults) {
     await seedCloudStarterData();
   }
+  const syncEpoch = await finishCloudReset(previousEpoch);
   return {
     reset: true,
     seeded: seedDefaults,
+    syncEpoch,
     tables: ALL_MEG_TABLES.length
   };
 }

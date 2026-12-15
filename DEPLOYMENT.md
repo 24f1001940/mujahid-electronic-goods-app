@@ -21,6 +21,8 @@ NEXT_PUBLIC_SUPABASE_URL
 SUPABASE_SERVICE_ROLE_KEY
 SUPABASE_URL
 SUPABASE_SECRET_KEY
+POSTGRES_URL
+POSTGRES_URL_NON_POOLING
 GMAIL_USER
 GMAIL_APP_PASSWORD
 ```
@@ -31,12 +33,16 @@ Set either `NEXT_PUBLIC_SUPABASE_URL` or `SUPABASE_URL`, and either
 the server adapter. Keep the secret key and Gmail credentials server-only. The `NEXT_PUBLIC_`
 prefix is only used for the project URL; never use it for a database secret. The Supabase anon or
 publishable key is not used by this app's current server-mediated sync routes.
+`POSTGRES_URL` or `POSTGRES_URL_NON_POOLING` is required for schema repair and full database reset.
+Keep it server-only.
 
 For local development, put the same project URL and a server-only key in `.env.local`. Without
 both values, the app deliberately stays in local-only mode, so records entered there cannot sync
 to another device. To see the same shop data on a phone and laptop, both must open the same
 deployed app URL and the same Supabase project; sign in to Admin on each device for POS records.
 The public catalog refreshes automatically while open, and Admin data syncs in the background.
+After a full reset, each device clears its old local cache on its next sync so it cannot restore
+pre-reset products or transactions. A small server-side sync epoch is retained as control metadata.
 
 Public online order saving and cross-device repair/bill tracking return a clear unavailable
 response until the Supabase URL, server-only key, and schema are configured.

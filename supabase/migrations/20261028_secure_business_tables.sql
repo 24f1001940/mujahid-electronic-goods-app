@@ -24,6 +24,14 @@ create table if not exists meg_audit_logs (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists meg_sync_control (
+  id text primary key,
+  epoch bigint not null default 0,
+  resetting boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table meg_sync_control add column if not exists resetting boolean not null default false;
+
 create index if not exists meg_products_updated_at_idx on meg_products (updated_at);
 create index if not exists meg_invoices_updated_at_idx on meg_invoices (updated_at);
 create index if not exists meg_orders_updated_at_idx on meg_orders (updated_at);
@@ -40,3 +48,4 @@ alter table meg_qrs enable row level security;
 alter table meg_stock_movements enable row level security;
 alter table meg_khata_transactions enable row level security;
 alter table meg_audit_logs enable row level security;
+alter table meg_sync_control enable row level security;

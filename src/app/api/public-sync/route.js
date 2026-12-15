@@ -1,10 +1,21 @@
 // src/app/api/public-sync/route.js
 import { NextResponse } from 'next/server';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
-import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+
+async function resetInProgressResponse(expectedEpoch) {
+  const state = await getCloudSyncState();
+  if (state.resetting || state.epoch !== expectedEpoch) {
+    return NextResponse.json(
+      { success: false, offline: true, syncEpoch: state.epoch, error: 'The shop database is resetting. Retry shortly.' },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+  return null;
+}
 
 function normalizePhone(value) {
   return String(value || '').replace(/\D/g, '').slice(-10);
@@ -63,7 +74,7 @@ async function fetchCustomerRecords(supabase, lookupPhone, lookupRef) {
 
 export async function GET(request) {
   if (!isSharedDatabaseConfigured()) {
-    return NextResponse.json({ success: false, offline: true, error: 'Database not configured' }, { status: 200, headers: NO_STORE });
+    return NextResponse.json({ success: false, offline: true, syncEpoch: 0, error: 'Database not configured' }, { status: 200, headers: NO_STORE });
   }
 
   try {
@@ -74,6 +85,10 @@ export async function GET(request) {
     const queryRef = /^(ord|rep|meg)-/i.test(rawQuery) && rawQuery.length >= 6 ? rawQuery.toLowerCase() : '';
     const lookupPhone = queryPhone.length === 10 ? queryPhone : phone.length === 10 ? phone : '';
 
+    const syncState = await getCloudSyncState();
+    if (syncState.resetting) {
+      return NextResponse.json({ success: false, offline: true, syncEpoch: syncState.epoch, error: 'The shop database is resetting. Retry shortly.' }, { status: 503, headers: NO_STORE });
+    }
     const supabase = getAdminSupabase();
 
     let [prodRes, couponRes, qrRes] = await Promise.all([
@@ -124,9 +139,14 @@ export async function GET(request) {
     if (lookupPhone.length === 10 || queryRef) {
       customerData = await fetchCustomerRecords(supabase, lookupPhone, queryRef);
     }
+    const currentSyncState = await getCloudSyncState();
+    if (currentSyncState.resetting || currentSyncState.epoch !== syncState.epoch) {
+      return NextResponse.json({ success: false, offline: true, syncEpoch: currentSyncState.epoch, error: 'The shop database is resetting. Retry shortly.' }, { status: 503, headers: NO_STORE });
+    }
 
     return NextResponse.json(
       {
+        syncEpoch: syncState.epoch,
         success: !prodRes.error,
         offline: Boolean(prodRes.error),
         error: prodRes.error ? prodRes.error.message : undefined,
@@ -152,6 +172,10 @@ export async function POST(request) {
   }
 
   try {
+    const syncState = await getCloudSyncState();
+    if (syncState.resetting) {
+      return NextResponse.json({ success: false, offline: true, syncEpoch: syncState.epoch, error: 'The shop database is resetting. Retry shortly.' }, { status: 503, headers: NO_STORE });
+    }
     const body = await request.json();
     const { action, data } = body || {};
     const supabase = getAdminSupabase();
@@ -187,6 +211,8 @@ export async function POST(request) {
         createdAt: now,
         updatedAt: now
       };
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_customers').insert({
         phone: cleanPhone,
         payload: customerRecord,
@@ -222,6 +248,8 @@ export async function POST(request) {
         return NextResponse.json({ success: false, error: 'Invalid mobile number or password.' }, { status: 401, headers: NO_STORE });
       }
       if (legacyPassword !== undefined || !isCustomerPasswordHash(storedHash)) {
+        const resetFailure = await resetInProgressResponse(syncState.epoch);
+        if (resetFailure) return resetFailure;
         const migrated = { ...row.payload, passwordHash: isCustomerPasswordHash(storedHash) ? storedHash : await hashCustomerPassword(password), updatedAt: now };
         delete migrated.password;
         const { error: migrationError } = await supabase.from('meg_customers').upsert({
@@ -232,6 +260,8 @@ export async function POST(request) {
         if (migrationError) return NextResponse.json({ success: false, error: migrationError.message }, { status: 503, headers: NO_STORE });
       }
       const customerData = await fetchCustomerRecords(supabase, cleanPhone, '');
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       return NextResponse.json({ success: true, ...customerData }, { headers: NO_STORE });
     }
 
@@ -273,6 +303,8 @@ export async function POST(request) {
       };
       delete merged.password;
       if (!passwordHash) delete merged.passwordHash;
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_customers').upsert({ phone: cleanPhone, payload: merged, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, customer: sanitizeCustomer(merged) }, { headers: NO_STORE });
@@ -304,6 +336,8 @@ export async function POST(request) {
           walletBalance: Math.max(0, (Number(cust.walletBalance) || 0) - walletUsed),
           updatedAt: now
         };
+        const resetFailure = await resetInProgressResponse(syncState.epoch);
+        if (resetFailure) return resetFailure;
         const { error: custUpdateErr } = await supabase.from('meg_customers').upsert({
           phone: cleanPhone,
           payload: nextCust,
@@ -321,6 +355,8 @@ export async function POST(request) {
         syncStatus: 'SYNCED',
         updatedAt: now
       };
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_orders').upsert({ order_no: orderNo, payload: orderPayload, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, order: orderPayload, customer: updatedCustomer }, { headers: NO_STORE });
@@ -334,6 +370,8 @@ export async function POST(request) {
         return NextResponse.json({ success: false, error: 'Enter valid amount (min ₹10) and UTR.' }, { status: 400, headers: NO_STORE });
       }
       const payload = { ...data, customerPhone: cleanPhone, amount, utr, status: 'PENDING', updatedAt: now };
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_wallet_topups').upsert({ id: data.id, payload, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });
@@ -346,6 +384,8 @@ export async function POST(request) {
         return NextResponse.json({ success: false, error: 'Enter your Google Maps reviewer name.' }, { status: 400, headers: NO_STORE });
       }
       const payload = { ...data, customerPhone: cleanPhone, reviewerName, status: 'PENDING', updatedAt: now };
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_review_requests').upsert({ id: data.id, payload, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });
@@ -359,6 +399,8 @@ export async function POST(request) {
         return NextResponse.json({ success: false, error: 'Valid UPI ID and minimum ₹50 balance required.' }, { status: 400, headers: NO_STORE });
       }
       const payload = { ...data, customerPhone: cleanPhone, upiId, amount, status: 'PENDING', updatedAt: now };
+      const resetFailure = await resetInProgressResponse(syncState.epoch);
+      if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_redeem_requests').upsert({ id: data.id, payload, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, record: payload }, { headers: NO_STORE });

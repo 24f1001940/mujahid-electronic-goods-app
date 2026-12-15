@@ -1,7 +1,7 @@
 import { connection, NextResponse } from 'next/server';
 import { PUBLIC_INITIAL_PRODUCTS } from '@/lib/publicProducts';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
-import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 
 function publicImage(value) {
   if (typeof value !== 'string' || value.length > 300_000) return '/product-placeholder.svg';
@@ -38,10 +38,14 @@ export async function GET() {
   await connection();
   const headers = { 'Cache-Control': 'no-store' };
   if (!isSharedDatabaseConfigured()) {
-    return NextResponse.json({ products: PUBLIC_INITIAL_PRODUCTS, source: 'starter-catalog' }, { headers });
+    return NextResponse.json({ products: PUBLIC_INITIAL_PRODUCTS, source: 'starter-catalog', syncEpoch: 0 }, { headers });
   }
 
   try {
+    const syncState = await getCloudSyncState();
+    if (syncState.resetting) {
+      return NextResponse.json({ error: 'The catalog is resetting. Retry shortly.' }, { status: 503, headers });
+    }
     const supabase = getAdminSupabase();
     let { data, error } = await supabase
       .from('meg_products')
@@ -58,7 +62,11 @@ export async function GET() {
     }
     if (error) throw error;
     const products = (data || []).map(toPublicProduct).filter(Boolean);
-    return NextResponse.json({ products, source: 'shared-catalog' }, { headers });
+    const currentSyncState = await getCloudSyncState();
+    if (currentSyncState.resetting || currentSyncState.epoch !== syncState.epoch) {
+      return NextResponse.json({ error: 'The catalog is resetting. Retry shortly.' }, { status: 503, headers });
+    }
+    return NextResponse.json({ products, source: 'shared-catalog', syncEpoch: syncState.epoch }, { headers });
   } catch {
     return NextResponse.json(
       { error: 'The shared catalog is temporarily unavailable.' },

@@ -27,6 +27,7 @@ Optional values:
 
 - `GMAIL_USER` and `GMAIL_APP_PASSWORD` enable direct bill email.
 - `NEXT_PUBLIC_SUPABASE_URL` (or `SUPABASE_URL`) and a server-only `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`) enable shared catalog, order, repair tracking, and sync routes.
+- `POSTGRES_URL` or `POSTGRES_URL_NON_POOLING` enables schema repair and full reset operations.
 - Database keys are server-only. Never prefix them with `NEXT_PUBLIC_` or expose them in browser code. Without one, each install stays local and cannot sync with another device.
 
 ## Validation

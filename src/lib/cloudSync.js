@@ -1,7 +1,8 @@
 // src/lib/cloudSync.js
-import { db, SEED_TIMESTAMP, replaceTableByUniqueKey } from './db';
+import { db, SEED_TIMESTAMP, replaceTableByUniqueKey, wipeEntireDatabaseClean } from './db';
 import { compressBase64IfLarge } from './imageUtils';
 import { hashCustomerPassword, isCustomerPasswordHash } from './customerPassword';
+import { isStaleSyncEpoch, normalizeSyncEpoch } from './syncEpoch';
 
 function rowTimestamp(row) {
   return row?.updatedAt || row?.createdAtIso || row?.createdAt || SEED_TIMESTAMP;
@@ -97,8 +98,13 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
       return { phone: payload.phone, payload, updated_at: rowTimestamp(payload) };
     }));
 
+    const localEpoch = typeof window === 'undefined'
+      ? 0
+      : normalizeSyncEpoch(localStorage.getItem('meg_cloud_epoch'));
+
     const payload = {
       replaceCloud,
+      syncEpoch: localEpoch,
       products: products.map((p) => ({ id: p.id, payload: { ...p, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(p) })),
       invoices: invoices.map((i) => ({ invoice_no: i.invoiceNo, payload: { ...i, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(i) })),
       khata: khata.map((k) => ({ customer_phone: k.customerPhone, payload: k, updated_at: rowTimestamp(k) })),
@@ -132,6 +138,15 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
       throw new Error(`Cloud sync returned HTTP ${response.status}. ${responseText.slice(0, 120)}`);
     }
     if (!response.ok) throw new Error(result.error || 'Cloud sync failed');
+
+    const cloudEpoch = normalizeSyncEpoch(result.syncEpoch);
+    const resetApplied = Boolean(result.resetApplied) || isStaleSyncEpoch(localEpoch, cloudEpoch);
+    if (resetApplied && typeof window !== 'undefined') {
+      await wipeEntireDatabaseClean();
+      localStorage.removeItem('meg_customer_phone');
+      localStorage.removeItem('meg_public_cart');
+      localStorage.removeItem('meg_wishlist');
+    }
 
     // Replace all 17 local tables atomically with the authoritative cloud snapshot
     await db.transaction(
@@ -188,9 +203,14 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
       }
     );
 
+    if (typeof window !== 'undefined' && cloudEpoch >= localEpoch) {
+      localStorage.setItem('meg_cloud_epoch', String(cloudEpoch));
+    }
+
     return {
       success: true,
       syncedAt: result.syncedAt || new Date().toISOString(),
+      resetApplied,
       message: 'All devices synced with Supabase cloud.'
     };
   } catch (err) {
