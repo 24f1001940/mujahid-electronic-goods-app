@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -11,7 +12,7 @@ function normalizePhone(value) {
 
 function sanitizeCustomer(cust) {
   if (!cust || typeof cust !== 'object') return null;
-  const { password: _password, ...safe } = cust;
+  const { password: _password, passwordHash: _passwordHash, ...safe } = cust;
   return safe;
 }
 
@@ -159,8 +160,9 @@ export async function POST(request) {
     if (action === 'customer_signup') {
       const cleanPhone = normalizePhone(data?.phone);
       const name = typeof data?.name === 'string' ? data.name.trim() : '';
-      const password = typeof data?.password === 'string' ? data.password : '';
-      if (cleanPhone.length !== 10 || !name || !password) {
+      const password = typeof data?.password === 'string' && data.password.length <= 256 ? data.password : '';
+      const suppliedPasswordHash = isCustomerPasswordHash(data?.passwordHash) ? data.passwordHash : '';
+      if (cleanPhone.length !== 10 || !name || (!password && !suppliedPasswordHash)) {
         return NextResponse.json({ success: false, error: 'Valid name, 10-digit mobile number, and password are required.' }, { status: 400, headers: NO_STORE });
       }
       const { data: existing, error: readErr } = await supabase
@@ -180,7 +182,7 @@ export async function POST(request) {
         phone: cleanPhone,
         email: typeof data?.email === 'string' ? data.email.trim().slice(0, 140) : '',
         address: typeof data?.address === 'string' ? data.address.trim().slice(0, 300) : '',
-        password,
+        passwordHash: password ? await hashCustomerPassword(password) : suppliedPasswordHash,
         walletBalance: 0,
         createdAt: now,
         updatedAt: now
@@ -190,6 +192,9 @@ export async function POST(request) {
         payload: customerRecord,
         updated_at: now
       });
+      if (error?.code === '23505') {
+        return NextResponse.json({ success: false, error: 'Account already exists for this mobile number. Please login!' }, { status: 409, headers: NO_STORE });
+      }
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, customer: sanitizeCustomer(customerRecord) }, { headers: NO_STORE });
     }
@@ -208,8 +213,23 @@ export async function POST(request) {
       if (readErr) {
         return NextResponse.json({ success: false, error: readErr.message }, { status: 503, headers: NO_STORE });
       }
-      if (!row?.payload || row.payload.password !== password) {
+      const storedHash = row?.payload?.passwordHash;
+      const legacyPassword = row?.payload?.password;
+      const matchesStoredPassword = isCustomerPasswordHash(storedHash)
+        ? await verifyCustomerPassword(password, storedHash)
+        : typeof legacyPassword === 'string' && legacyPassword === password;
+      if (!row?.payload || !matchesStoredPassword) {
         return NextResponse.json({ success: false, error: 'Invalid mobile number or password.' }, { status: 401, headers: NO_STORE });
+      }
+      if (legacyPassword !== undefined || !isCustomerPasswordHash(storedHash)) {
+        const migrated = { ...row.payload, passwordHash: isCustomerPasswordHash(storedHash) ? storedHash : await hashCustomerPassword(password), updatedAt: now };
+        delete migrated.password;
+        const { error: migrationError } = await supabase.from('meg_customers').upsert({
+          phone: cleanPhone,
+          payload: migrated,
+          updated_at: now
+        });
+        if (migrationError) return NextResponse.json({ success: false, error: migrationError.message }, { status: 503, headers: NO_STORE });
       }
       const customerData = await fetchCustomerRecords(supabase, cleanPhone, '');
       return NextResponse.json({ success: true, ...customerData }, { headers: NO_STORE });
@@ -229,6 +249,15 @@ export async function POST(request) {
         return NextResponse.json({ success: false, error: readErr.message }, { status: 503, headers: NO_STORE });
       }
       const existing = existingRow?.payload || {};
+      const passwordHash = isCustomerPasswordHash(existing.passwordHash)
+        ? existing.passwordHash
+        : isCustomerPasswordHash(data?.passwordHash)
+          ? data.passwordHash
+          : typeof existing.password === 'string' && existing.password
+            ? await hashCustomerPassword(existing.password)
+            : typeof data?.password === 'string' && data.password
+              ? await hashCustomerPassword(data.password)
+              : '';
       const merged = {
         ...existing,
         id: existing.id || Number(data?.id) || Date.now() * 1000 + Math.floor(Math.random() * 1000),
@@ -236,12 +265,14 @@ export async function POST(request) {
         name: typeof data?.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 100) : existing.name || 'Customer',
         email: typeof data?.email === 'string' ? data.email.trim().slice(0, 140) : existing.email || '',
         address: typeof data?.address === 'string' ? data.address.trim().slice(0, 300) : existing.address || '',
-        // Never allow public upsert to overwrite existing password or inflate walletBalance
-        password: existing.password || data?.password || '',
+        // Never allow public profile updates to overwrite the account password or inflate walletBalance.
+        ...(passwordHash ? { passwordHash } : {}),
         walletBalance: typeof existing.walletBalance === 'number' ? existing.walletBalance : 0,
         createdAt: existing.createdAt || data?.createdAt || now,
         updatedAt: now
       };
+      delete merged.password;
+      if (!passwordHash) delete merged.passwordHash;
       const { error } = await supabase.from('meg_customers').upsert({ phone: cleanPhone, payload: merged, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
       return NextResponse.json({ success: true, customer: sanitizeCustomer(merged) }, { headers: NO_STORE });

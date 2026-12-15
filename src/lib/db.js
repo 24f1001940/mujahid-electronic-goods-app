@@ -2,6 +2,7 @@
 import Dexie from 'dexie';
 import { PUBLIC_INITIAL_PRODUCTS } from './publicProducts.js';
 import { PRODUCT_IMAGE_FALLBACK } from './imageUtils.js';
+import { hashCustomerPassword, isCustomerPasswordHash } from './customerPassword.js';
 
 export const SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 
@@ -298,6 +299,28 @@ export async function initDatabase() {
     })();
   }
   return initPromise;
+}
+
+export async function migrateLegacyCustomerPasswords() {
+  const customers = await db.customers.toArray();
+  let migrated = 0;
+  let failed = 0;
+  for (const customer of customers) {
+    if (typeof customer?.password !== 'string') continue;
+    const updated = { ...customer };
+    if (updated.password && !isCustomerPasswordHash(updated.passwordHash)) {
+      try {
+        updated.passwordHash = await hashCustomerPassword(updated.password);
+      } catch {
+        failed += 1;
+        continue;
+      }
+    }
+    delete updated.password;
+    await db.customers.put(updated);
+    migrated += 1;
+  }
+  return { migrated, failed };
 }
 
 export async function clearTestTransactionsOnly() {

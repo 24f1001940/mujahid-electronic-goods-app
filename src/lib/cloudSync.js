@@ -1,6 +1,7 @@
 // src/lib/cloudSync.js
 import { db, SEED_TIMESTAMP, replaceTableByUniqueKey } from './db';
 import { compressBase64IfLarge } from './imageUtils';
+import { hashCustomerPassword, isCustomerPasswordHash } from './customerPassword';
 
 function rowTimestamp(row) {
   return row?.updatedAt || row?.createdAtIso || row?.createdAt || SEED_TIMESTAMP;
@@ -79,6 +80,23 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
       })
     );
 
+    const safeCustomers = await Promise.all(customers.map(async (customer) => {
+      const payload = { ...customer };
+      let changed = false;
+      if (typeof payload.password === 'string' && payload.password) {
+        if (!isCustomerPasswordHash(payload.passwordHash)) {
+          payload.passwordHash = await hashCustomerPassword(payload.password);
+        }
+        delete payload.password;
+        changed = true;
+      } else if (Object.hasOwn(payload, 'password')) {
+        delete payload.password;
+        changed = true;
+      }
+      if (changed) await db.customers.put(payload);
+      return { phone: payload.phone, payload, updated_at: rowTimestamp(payload) };
+    }));
+
     const payload = {
       replaceCloud,
       products: products.map((p) => ({ id: p.id, payload: { ...p, syncStatus: 'SYNCED' }, updated_at: rowTimestamp(p) })),
@@ -93,7 +111,7 @@ export async function syncDeviceWithCloud({ replaceCloud = false } = {}) {
       stockMovements: stockMovements.map((m) => ({ id: m.id, payload: m, updated_at: rowTimestamp(m) })),
       khataTransactions: khataTransactions.map((t) => ({ id: t.id, payload: t, updated_at: rowTimestamp(t) })),
       auditLogs: auditLogs.map((l) => ({ id: l.id, payload: l, updated_at: rowTimestamp(l) })),
-      customers: customers.map((c) => ({ phone: c.phone, payload: c, updated_at: rowTimestamp(c) })),
+      customers: safeCustomers,
       coupons: coupons.map((cp) => ({ code: cp.code, payload: cp, updated_at: rowTimestamp(cp) })),
       reviewRequests: reviewRequests.map((rv) => ({ id: rv.id, payload: rv, updated_at: rowTimestamp(rv) })),
       redeemRequests: redeemRequests.map((rd) => ({ id: rd.id, payload: rd, updated_at: rowTimestamp(rd) })),

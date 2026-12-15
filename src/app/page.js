@@ -16,6 +16,7 @@ import {
   SHOP_CONFIG,
   generateId,
   getIstDateKey,
+  migrateLegacyCustomerPasswords,
   safeMergeByUniqueKey,
   safeMergePublicData,
   softDeleteRecord,
@@ -28,6 +29,7 @@ import { generateInvoicePDF } from '@/lib/pdfGenerator';
 import { syncDeviceWithCloud } from '@/lib/cloudSync';
 import { calculatePayment } from '@/lib/finance';
 import { compressImageFile } from '@/lib/imageUtils';
+import { hashCustomerPassword, verifyCustomerPassword } from '@/lib/customerPassword';
 import SafeImage from '@/components/SafeImage';
 import {
   ProductDetailModal,
@@ -261,6 +263,10 @@ export default function MujahidElectronicApp() {
     const setup = async () => {
       try {
         await initDatabase();
+        const passwordMigration = await migrateLegacyCustomerPasswords();
+        if (passwordMigration.failed > 0) {
+          console.warn(`Could not securely migrate ${passwordMigration.failed} local customer password(s).`);
+        }
         await refreshAllData();
 
         // Restore Customer Wishlist & Cart so they never disappear on reload
@@ -528,13 +534,13 @@ export default function MujahidElectronicApp() {
       phone: cleanPhone,
       email: email.trim(),
       address: '',
-      password,
+      passwordHash: await hashCustomerPassword(password),
       walletBalance: 0,
       createdAt: now,
       updatedAt: now
     };
 
-    const res = await pushPublicAction('customer_signup', customer);
+    const res = await pushPublicAction('customer_signup', { ...customer, password });
     if (!res.ok) {
       if (res.status === 409) {
         return { success: false, error: res.data?.error || 'Account already exists for this mobile number. Please login!' };
@@ -548,7 +554,9 @@ export default function MujahidElectronicApp() {
       }
     }
 
-    const saved = res.data?.customer ? { ...res.data.customer } : customer;
+    const saved = res.data?.customer
+      ? { ...customer, ...res.data.customer, passwordHash: customer.passwordHash }
+      : customer;
     await safeMergeByUniqueKey(db.customers, [saved], 'phone');
     const localCust = await db.customers.where('phone').equals(cleanPhone).first();
     localStorage.setItem('meg_customer_phone', cleanPhone);
@@ -566,7 +574,11 @@ export default function MujahidElectronicApp() {
 
     const res = await pushPublicAction('customer_login', { phone: cleanPhone, password });
     if (res.ok && res.data?.customer) {
-      await safeMergeByUniqueKey(db.customers, [res.data.customer], 'phone');
+      const localCustomer = {
+        ...res.data.customer,
+        passwordHash: await hashCustomerPassword(password)
+      };
+      await safeMergeByUniqueKey(db.customers, [localCustomer], 'phone');
       if (res.data.orders?.length) await safeMergeByUniqueKey(db.orders, res.data.orders, 'orderNo');
       if (res.data.walletTopups?.length) await db.walletTopups.bulkPut(res.data.walletTopups);
       if (res.data.reviewRequests?.length) await db.reviewRequests.bulkPut(res.data.reviewRequests);
@@ -590,8 +602,17 @@ export default function MujahidElectronicApp() {
 
     // Offline fallback only when server is unreachable
     const localCust = await db.customers.where('phone').equals(cleanPhone).first();
-    if (!localCust || localCust.password !== password) {
+    const passwordMatches = localCust && (
+      (await verifyCustomerPassword(password, localCust.passwordHash)) ||
+      (typeof localCust.password === 'string' && localCust.password === password)
+    );
+    if (!passwordMatches) {
       return { success: false, error: res.data?.error || 'Invalid mobile number or password.' };
+    }
+    if (localCust.password) {
+      const migratedLocalCustomer = { ...localCust, passwordHash: await hashCustomerPassword(password) };
+      delete migratedLocalCustomer.password;
+      await db.customers.put(migratedLocalCustomer);
     }
     localStorage.setItem('meg_customer_phone', cleanPhone);
     setCurrentCustomer(localCust);

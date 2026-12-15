@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 import { ensureMegSchema, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { hashCustomerPassword, isCustomerPasswordHash } from '@/lib/customerPassword';
 
 const SEED_EPOCH_MS = Date.parse('1970-01-01T00:00:00.000Z');
 
@@ -39,6 +40,31 @@ function parseTimeMs(row) {
   const raw = row?.payload?.updatedAt || row?.payload?.createdAtIso || row?.updated_at || row?.payload?.createdAt || '';
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? ms : SEED_EPOCH_MS;
+}
+
+async function sanitizeCustomerRow(row) {
+  const payload = { ...row.payload };
+  let changed = false;
+  if (typeof payload.password === 'string' && payload.password) {
+    if (!isCustomerPasswordHash(payload.passwordHash)) {
+      payload.passwordHash = await hashCustomerPassword(payload.password);
+    }
+    delete payload.password;
+    changed = true;
+  } else if (Object.hasOwn(payload, 'password')) {
+    delete payload.password;
+    changed = true;
+  }
+  if (payload.passwordHash && !isCustomerPasswordHash(payload.passwordHash)) {
+    delete payload.passwordHash;
+    changed = true;
+  }
+  if (changed) {
+    const updatedAt = new Date().toISOString();
+    payload.updatedAt = updatedAt;
+    return { row: { ...row, payload, updated_at: updatedAt }, changed: true };
+  }
+  return { row: { ...row, payload }, changed: false };
 }
 
 function validateSyncBody(body) {
@@ -96,7 +122,10 @@ export async function POST(request) {
     let schemaEnsured = false;
 
     for (const [table, localKey, remoteKey] of TABLES) {
-      const rows = body[localKey] ?? [];
+      let rows = body[localKey] ?? [];
+      if (table === 'meg_customers' && rows.length > 0) {
+        rows = (await Promise.all(rows.map(sanitizeCustomerRow))).map((entry) => entry.row);
+      }
 
       let { data: remoteRows, error: readError } = await supabase
         .from(table)
@@ -110,6 +139,16 @@ export async function POST(request) {
       }
       if (readError) {
         throw new Error(`Table "${table}" read failed (run supabase/schema.sql in Supabase SQL Editor if missing): ${readError.message}`);
+      }
+
+      if (table === 'meg_customers' && (remoteRows || []).length > 0) {
+        const normalizedRemote = await Promise.all(remoteRows.map(sanitizeCustomerRow));
+        const migrationRows = normalizedRemote.filter((entry) => entry.changed).map((entry) => entry.row);
+        if (migrationRows.length > 0) {
+          const { error: migrationError } = await supabase.from(table).upsert(migrationRows);
+          if (migrationError) throw new Error(`Customer password migration failed: ${migrationError.message}`);
+        }
+        remoteRows = normalizedRemote.map((entry) => entry.row);
       }
 
       if (replaceCloud) {
@@ -141,10 +180,10 @@ export async function POST(request) {
             return incomingMs > remoteMs;
           })
           .map((row) => {
-            if (table === 'meg_customers' && !row.payload?.password) {
+            if (table === 'meg_customers' && !isCustomerPasswordHash(row.payload?.passwordHash)) {
               const remote = remoteByKey.get(String(row[remoteKey]));
-              if (remote?.payload?.password) {
-                return { ...row, payload: { ...row.payload, password: remote.payload.password } };
+              if (isCustomerPasswordHash(remote?.payload?.passwordHash)) {
+                return { ...row, payload: { ...row.payload, passwordHash: remote.payload.passwordHash } };
               }
             }
             return row;
@@ -162,7 +201,12 @@ export async function POST(request) {
       if (selectError) {
         throw new Error(`Table "${table}" select failed: ${selectError.message}`);
       }
-      result[localKey] = (syncedRows || []).map((row) => row.payload);
+      result[localKey] = (syncedRows || []).map((row) => {
+        if (localKey !== 'customers') return row.payload;
+        const payload = { ...row.payload };
+        delete payload.password;
+        return payload;
+      });
     }
 
     result.syncedAt = new Date().toISOString();
