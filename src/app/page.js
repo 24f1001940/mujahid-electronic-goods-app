@@ -37,6 +37,7 @@ import {
   getPricingMeta
 } from '@/components/StorefrontModals';
 import AnalyticsCharts from '@/components/AnalyticsCharts';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function MujahidElectronicApp() {
   // Navigation & Theme State
@@ -1239,6 +1240,49 @@ export default function MujahidElectronicApp() {
   };
 
   // ================= ADMIN LOGIN =================
+  const handleGoogleAuthSuccess = async (data) => {
+    const user = data?.user;
+    if (!user?.email) return;
+    if (data.isAdmin) {
+      setIsAdmin(true);
+      isAdminRef.current = true;
+      setShowLoginModal(false);
+      setShowCustomerModal(false);
+      setAdminTab('dashboard');
+      showToast?.('Welcome, Owner! Signed in via Google.', 'success');
+      fetchDbSchemaStatus?.();
+      runCloudSync?.();
+      return;
+    }
+    // Customer signed in via Google
+    const cleanEmail = user.email.toLowerCase();
+    const existing = await db.customers.where('email').equalsIgnoreCase(cleanEmail).first();
+    let profile = existing;
+    if (!profile) {
+      let h = 0;
+      for (let i = 0; i < cleanEmail.length; i++) h = (h * 31 + cleanEmail.charCodeAt(i)) >>> 0;
+      const syntheticPhone = String((h % 9000000000) + 1000000000);
+      const nowIso = new Date().toISOString();
+      profile = {
+        phone: syntheticPhone,
+        name: user.name || cleanEmail.split('@')[0],
+        email: cleanEmail,
+        address: '',
+        walletBalance: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      await safeMergeByUniqueKey(db.customers, [profile], 'phone');
+    }
+    localStorage.setItem('meg_customer_phone', profile.phone);
+    setCurrentCustomer(profile);
+    setPublicCustomerName(profile.name || '');
+    setPublicCustomerPhone(profile.phone || '');
+    setShowCustomerModal(false);
+    await refreshAllData();
+    showToast?.(`Signed in as ${profile.name}`, 'success');
+  };
+
   const handleAdminLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -1891,7 +1935,7 @@ export default function MujahidElectronicApp() {
       : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
 
     const newId = generateId();
-    await db.products.add({
+    const productPayload = {
       id: newId,
       name: newProd.name,
       hi: newProd.hi || newProd.name,
@@ -1913,7 +1957,14 @@ export default function MujahidElectronicApp() {
       isDeleted: false,
       updatedAt: nowIso,
       syncStatus: 'PENDING_SYNC'
-    });
+    };
+    await db.products.add(productPayload);
+    // Also mirror straight to Firebase Firestore so the Android app sees it live!
+    fetch('/api/firebase-product', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: { ...productPayload, imageBase64: productPayload.image, extraImagesBase64: productPayload.images.slice(1) } })
+    }).catch(() => {});
 
     await db.stockMovements.add({
       id: generateId(),
@@ -2257,14 +2308,33 @@ export default function MujahidElectronicApp() {
                     ))
                   ) : filteredProducts.length === 0 ? (
                     <div className="catalog-empty col-span-full">
-                      <Package className="h-6 w-6 text-blue-500 mb-2" />
-                      <h3>No matching products found</h3>
-                      <button
-                        onClick={() => { setSearchQuery(''); setSelectedCategory('ALL'); setPriceFilter('ALL'); }}
-                        className="catalog-empty-action"
-                      >
-                        Reset Filters
-                      </button>
+                      <Package className="h-7 w-7 text-blue-500 mb-2" />
+                      {products.length === 0 ? (
+                        <>
+                          <h3>Catalog is currently empty</h3>
+                          <p className="text-xs text-slate-400 max-w-md text-center mt-1">
+                            Products added by the shop owner in the Mujahid Electronic Goods app or Website Admin sync live here via Firebase.
+                          </p>
+                          <div className="flex gap-2 mt-3 flex-wrap justify-center">
+                            <button
+                              onClick={() => window.location.reload()}
+                              className="catalog-empty-action"
+                            >
+                              Refresh Catalog
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <h3>No matching products found</h3>
+                          <button
+                            onClick={() => { setSearchQuery(''); setSelectedCategory('ALL'); setPriceFilter('ALL'); }}
+                            className="catalog-empty-action"
+                          >
+                            Reset Filters
+                          </button>
+                        </>
+                      )}
                     </div>
                   ) : filteredProducts.map((prod) => {
                     const { price, mrp, discountPct } = getPricingMeta(prod);
@@ -3646,6 +3716,7 @@ export default function MujahidElectronicApp() {
           onClose={() => setShowCustomerModal(false)}
           onLogin={handleCustomerLogin}
           onSignup={handleCustomerSignup}
+          onGoogleSuccess={handleGoogleAuthSuccess}
           onUpdateProfile={handleUpdateCustomerProfile}
           onLogout={handleCustomerLogout}
           onSubmitGoogleReview={handleSubmitGoogleReview}
@@ -3817,6 +3888,15 @@ export default function MujahidElectronicApp() {
             <input type="password" placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             {loginError && <p className="text-xs font-semibold text-red-500">{loginError}</p>}
             <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">Unlock Admin Suite</button>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+              <span className="text-[10px] font-bold text-slate-400">OR</span>
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
+            </div>
+            <GoogleSignInButton
+              onSuccess={handleGoogleAuthSuccess}
+              onError={(msg) => setLoginError(msg)}
+            />
           </form>
         </div>
       )}

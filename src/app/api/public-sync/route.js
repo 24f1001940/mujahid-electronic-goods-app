@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
 import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
+import { fetchFirestoreCollection, fetchFirestoreProductsPublic, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -115,10 +116,28 @@ export async function GET(request) {
     if (qrRes.error) warnings.push(`meg_qrs: ${qrRes.error.message}`);
 
     // Strip private costPrice/minPrice and pass soft-delete flags cleanly
-    const products = (prodRes.data || []).map((r) => {
+    const supabaseProducts = (prodRes.data || []).map((r) => {
       const { costPrice: _cost, minPrice: _min, ...publicProd } = r.payload || {};
       return publicProd;
     });
+    // Also merge live products from Firebase Cloud Firestore so products added on Android appear immediately on the website!
+    const firestoreProducts = await fetchFirestoreProductsPublic();
+    const firestoreCategories = await fetchFirestoreCollection('categories');
+    const mergedById = new Map();
+    for (const p of supabaseProducts) {
+      if (p?.id != null) mergedById.set(String(p.id), p);
+    }
+    for (const fp of firestoreProducts) {
+      if (fp?.id != null) {
+        const existing = mergedById.get(String(fp.id));
+        const fpTs = Date.parse(fp.updatedAt || '') || 0;
+        const exTs = Date.parse(existing?.updatedAt || '') || 0;
+        if (!existing || fpTs >= exTs) {
+          mergedById.set(String(fp.id), fp);
+        }
+      }
+    }
+    const products = Array.from(mergedById.values());
     const coupons = (couponRes.data || [])
       .map((r) => r.payload)
       .filter((c) => c && c.code);
@@ -151,10 +170,11 @@ export async function GET(request) {
         offline: Boolean(prodRes.error),
         error: prodRes.error ? prodRes.error.message : undefined,
         warnings: warnings.length > 0 ? warnings : undefined,
-        productsSynced: !prodRes.error,
+        productsSynced: !prodRes.error || firestoreProducts.length > 0,
         couponsSynced: !couponRes.error,
         qrsSynced: !qrRes.error,
         products,
+        categories: firestoreCategories.filter((c) => c && c.isActive !== false),
         coupons,
         qrs,
         ...customerData
@@ -359,6 +379,8 @@ export async function POST(request) {
       if (resetFailure) return resetFailure;
       const { error } = await supabase.from('meg_orders').upsert({ order_no: orderNo, payload: orderPayload, updated_at: now });
       if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500, headers: NO_STORE });
+      // Also mirror order directly into Firebase Firestore so Android Admin receives website orders instantly!
+      upsertFirestoreOrder(orderPayload).catch(() => {});
       return NextResponse.json({ success: true, order: orderPayload, customer: updatedCustomer }, { headers: NO_STORE });
     }
 
