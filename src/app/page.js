@@ -85,6 +85,8 @@ export default function MujahidElectronicApp() {
   const [showPublicCartModal, setShowPublicCartModal] = useState(false);
   const [publicCustomerName, setPublicCustomerName] = useState('');
   const [publicCustomerPhone, setPublicCustomerPhone] = useState('');
+  const [liveCategories, setLiveCategories] = useState([]);
+  const [newCatName, setNewCatName] = useState('');
   const [publicCustomerAddress, setPublicCustomerAddress] = useState('');
   const [publicCustomerLat, setPublicCustomerLat] = useState(0);
   const [publicCustomerLng, setPublicCustomerLng] = useState(0);
@@ -250,6 +252,9 @@ export default function MujahidElectronicApp() {
       const pubData = await pubRes.json().catch(() => null);
       if (pubData && (pubData.success || pubData.productsSynced)) {
         await safeMergePublicData(pubData);
+        if (Array.isArray(pubData.categories)) {
+          setLiveCategories(pubData.categories);
+        }
       }
       if (isAdminRef.current) {
         const ordRes = await fetch('/api/firebase-order', { cache: 'no-store' });
@@ -890,12 +895,16 @@ export default function MujahidElectronicApp() {
       subtotal: publicCartSubtotal,
       couponCode: appliedCoupon?.code || '',
       couponDiscount,
+      discount: couponDiscount,
       walletUsed: walletDiscount,
       total: publicCartFinalTotal,
+      payMethod: paymentMethod === 'RAZORPAY' ? 'Razorpay Online' : paymentMethod,
       paymentMethod,
+      utrRef: paymentRef,
       paymentUtr: paymentRef,
       paymentVerified: Boolean(paymentVerified),
-      status: 'NEW',
+      status: paymentVerified ? 'CONFIRMED' : 'NEW',
+      source: 'WEBSITE',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       syncStatus: 'PENDING_SYNC'
@@ -2734,16 +2743,15 @@ export default function MujahidElectronicApp() {
 
               <div className="admin-nav-items">
                 {[
-                  { id: 'dashboard', label: 'Dashboard & Graphs', icon: LayoutDashboard },
-                  { id: 'pos', label: 'POS Billing', icon: ShoppingCart },
+                  { id: 'dashboard', label: 'Analytics', icon: LayoutDashboard },
+                  { id: 'pos', label: 'POS Bill', icon: ShoppingCart },
                   { id: 'stock', label: `Stock (${products.length})`, icon: Package },
-                  { id: 'orders', label: `Online Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
-                  { id: 'khata', label: `Udhaar Khata (${khataList.length})`, icon: BookOpen },
-                  { id: 'coupons', label: `Coupons & Wallet (${pendingWalletActions})`, icon: Tag },
-                  { id: 'hisaab', label: 'Daily Galla & Expenses', icon: TrendingUp },
-                  { id: 'warranty', label: 'Warranty & Bills', icon: History },
+                  { id: 'categories', label: `Categories (${liveCategories.length})`, icon: Layers },
+                  { id: 'warranty', label: 'History', icon: History },
+                  { id: 'orders', label: `Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
+                  { id: 'khata', label: `Khata (${khataList.length})`, icon: BookOpen },
                   { id: 'repairs', label: 'Repairs', icon: Wrench },
-                  { id: 'backup', label: 'Database & Sync', icon: Database }
+                  { id: 'backup', label: 'Tools', icon: Database }
                 ].map((t) => {
                   const Icon = t.icon;
                   return (
@@ -3596,33 +3604,100 @@ export default function MujahidElectronicApp() {
                 </div>
               )}
 
-              {adminTab === 'backup' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fade-in">
-                  <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border-2 border-red-500/40 space-y-2.5">
-                    <h3 className="font-black text-red-500 text-sm">Reset & Re-Seed Database</h3>
-                    <button onClick={handleResetAndSeedAll} disabled={repairingSchema} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🔄 Fresh Reset & Seed Cloud + Local</button>
-                    <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Test Bills Only</button>
-                    <button
-                      onClick={() => {
-                        setWipeConfirmationText('');
-                        setWipeConfirmationOpen(true);
-                      }}
-                      disabled={repairingSchema}
-                      className="w-full bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
-                    >
-                      🗑️ Delete 100% All DB
-                    </button>
-                    <button onClick={handleReloadDemoData} className="w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">↺ Reload Default Products</button>
+              {adminTab === 'categories' && (
+                <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-black text-base">Manage Categories ({liveCategories.length}) — Synced Live with Firebase</h3>
                   </div>
-                  <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-2.5">
-                    <h3 className="font-black text-sm">Cloud Sync & JSON Backup</h3>
-                    <button onClick={handleRepairCloudSchema} disabled={repairingSchema} className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">⚡ Repair / Verify 17 Cloud Tables</button>
-                    <button onClick={handleCloudSync} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">☁️ Sync Cloud Now</button>
-                    <button onClick={handleDownloadBackup} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">📥 Download Backup (.JSON)</button>
-                    <label className="block text-center w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
-                      📤 Restore Backup File
-                      <input type="file" accept=".json" className="hidden" onChange={handleRestoreBackup} />
-                    </label>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const clean = newCatName.trim();
+                      if (!clean) return;
+                      const res = await fetch('/api/firebase-category', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ category: { name: clean, iconKey: 'watch' } })
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (res.ok && data.category) {
+                        setLiveCategories((prev) => [...prev, data.category]);
+                        setNewCatName('');
+                        showToast?.(`Added category "${clean}"!`, 'success');
+                      }
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      value={newCatName}
+                      onChange={(e) => setNewCatName(e.target.value)}
+                      placeholder="New Category Name (e.g. Watches, Microphones)"
+                      className="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs outline-none"
+                    />
+                    <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">
+                      + Add Category
+                    </button>
+                  </form>
+                  {liveCategories.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">No categories synced yet — click Sync or add one above.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {liveCategories.map((cat) => (
+                        <div key={cat.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex items-center justify-between text-xs border border-slate-200 dark:border-slate-600">
+                          <div>
+                            <p className="font-bold">{cat.name}</p>
+                            <p className="text-[10px] text-slate-400">ID: {cat.id}</p>
+                          </div>
+                          <button
+                            onClick={async () => {
+                              if (!confirm(`Delete category "${cat.name}"?`)) return;
+                              await fetch(`/api/firebase-category?id=${encodeURIComponent(cat.id)}`, { method: 'DELETE' });
+                              setLiveCategories((prev) => prev.filter((c) => c.id !== cat.id));
+                            }}
+                            aria-label={`Delete ${cat.name}`}
+                            className="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {adminTab === 'backup' && (
+                <div className="space-y-5 animate-fade-in">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-cyan-500/35 space-y-2.5">
+                      <h3 className="font-black text-sm text-blue-400">Live Firebase Cloud Sync (Mumbai)</h3>
+                      <p className="text-[11px] text-slate-400">Project: mujahid-electronic-goods · Auto-syncs categories, products (max 8 photos) &amp; orders across phones &amp; website.</p>
+                      <button onClick={handleCloudSync} disabled={syncingCloud} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                        {syncingCloud ? 'Syncing with Firebase...' : '🔄 Sync Now with Firebase'}
+                      </button>
+                      <button onClick={() => setAdminTab('coupons')} className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                        🏷️ Promo Coupons &amp; Wallet ({pendingWalletActions})
+                      </button>
+                      <button onClick={() => setAdminTab('hisaab')} className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                        📊 Daily Galla &amp; Expenses
+                      </button>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-700 space-y-2.5">
+                      <h3 className="font-black text-sm">Backup &amp; Data Tools</h3>
+                      <button onClick={handleDownloadBackup} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">📥 Export Full JSON Backup</button>
+                      <button onClick={handleReloadDemoData} className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">↺ Load 15-Item Sample Catalog (incl. Watches)</button>
+                      <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Bills, Orders, Repairs &amp; Expenses</button>
+                      <button
+                        onClick={() => {
+                          setWipeConfirmationText('');
+                          setWipeConfirmationOpen(true);
+                        }}
+                        disabled={repairingSchema}
+                        className="w-full bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer"
+                      >
+                        🗑️ Wipe Data to Zero
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
