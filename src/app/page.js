@@ -131,6 +131,11 @@ export default function MujahidElectronicApp() {
   const [otherPaidInput, setOtherPaidInput] = useState('');
   const [paymentMode, setPaymentMode] = useState('UPI');
   const [selectedQrId, setSelectedQrId] = useState(1);
+  const [rzpOrderLoading, setRzpOrderLoading] = useState(false);
+  const [rzpPosQr, setRzpPosQr] = useState(null); // { qr_id, short_url, amount }
+  const [rzpPosQrLoading, setRzpPosQrLoading] = useState(false);
+  const [rzpPosQrStatus, setRzpPosQrStatus] = useState('');
+  const [rzpPosQrError, setRzpPosQrError] = useState('');
 
   // Admin Forms
   const [newProd, setNewProd] = useState({
@@ -789,19 +794,11 @@ export default function MujahidElectronicApp() {
     setAppliedCoupon(found);
   };
 
-  const handlePlaceDirectOrder = async () => {
-    if (publicCart.length === 0) return;
+  const finalizePaidOrder = async ({ paymentMethod, paymentRef, paymentVerified }) => {
     const finalName = (publicCustomerName || currentCustomer?.name || '').trim();
     const rawPhone = (publicCustomerPhone || currentCustomer?.phone || '').trim();
     const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
     const finalAddr = (publicCustomerAddress || currentCustomer?.address || '').trim();
-    if (!finalName || cleanPhone.length !== 10) {
-      return alert('Please enter your Name and a valid 10-digit Mobile Number to place the order.');
-    }
-    if (publicCartFinalTotal > 0 && !checkoutUtr.trim()) {
-      return alert('Please scan the UPI QR code and enter the 12-digit UTR / Reference No. to complete payment.');
-    }
-
     const now = new Date();
     const istKey = getIstDateKey(now).replace(/-/g, '');
     const orderNo = `ORD-${istKey}-${now.getTime().toString().slice(-6)}-${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
@@ -816,8 +813,9 @@ export default function MujahidElectronicApp() {
       couponDiscount,
       walletUsed: walletDiscount,
       total: publicCartFinalTotal,
-      paymentMethod: publicCartFinalTotal === 0 ? 'WALLET_FULL' : 'UPI_ONLINE',
-      paymentUtr: publicCartFinalTotal > 0 ? checkoutUtr.trim() : 'WALLET',
+      paymentMethod,
+      paymentUtr: paymentRef,
+      paymentVerified: Boolean(paymentVerified),
       status: 'NEW',
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
@@ -851,6 +849,114 @@ export default function MujahidElectronicApp() {
     setShowPublicCartModal(false);
     setOrderSuccessData(finalOrder);
     await refreshAllData();
+  };
+
+  const loadRazorpaySdk = () =>
+    new Promise((resolve, reject) => {
+      if (typeof window !== 'undefined' && window.Razorpay) return resolve(true);
+      const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(true));
+        existing.addEventListener('error', () => reject(new Error('Failed to load Razorpay SDK')));
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.async = true;
+      s.onload = () => resolve(true);
+      s.onerror = () => reject(new Error('Failed to load Razorpay SDK'));
+      document.head.appendChild(s);
+    });
+
+  const handlePlaceDirectOrder = async () => {
+    if (publicCart.length === 0) return;
+    const finalName = (publicCustomerName || currentCustomer?.name || '').trim();
+    const rawPhone = (publicCustomerPhone || currentCustomer?.phone || '').trim();
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    if (!finalName || cleanPhone.length !== 10) {
+      return alert('Please enter your Name and a valid 10-digit Mobile Number to place the order.');
+    }
+    if (publicCartFinalTotal <= 0) {
+      await finalizePaidOrder({ paymentMethod: 'WALLET_FULL', paymentRef: 'WALLET', paymentVerified: true });
+      return;
+    }
+
+    setRzpOrderLoading(true);
+    try {
+      await loadRazorpaySdk();
+      const res = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Math.round(publicCartFinalTotal * 100),
+          currency: 'INR',
+          receipt: `MEG-${Date.now().toString().slice(-6)}`
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.order_id) {
+        throw new Error(data.error || 'Could not create Razorpay order.');
+      }
+      const rzp = new window.Razorpay({
+        key: data.key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        amount: data.amount,
+        currency: data.currency,
+        name: 'Mujahid Electronic Goods',
+        description: `Order Payment (₹${publicCartFinalTotal})`,
+        order_id: data.order_id,
+        prefill: { name: finalName, contact: cleanPhone },
+        theme: { color: '#1d4ed8' },
+        retry: { enabled: true, max_count: 3 },
+        config: {
+          display: {
+            blocks: {
+              upi_block: { name: 'Pay via UPI (GPay / PhonePe / Paytm / BHIM)', instruments: [{ method: 'upi' }] },
+              card_block: { name: 'Credit / Debit / ATM Card', instruments: [{ method: 'card' }] },
+              other_block: { name: 'Netbanking & Wallets', instruments: [{ method: 'netbanking' }, { method: 'wallet' }] }
+            },
+            sequence: ['block.upi_block', 'block.card_block', 'block.other_block'],
+            preferences: { show_default_blocks: true }
+          }
+        },
+        modal: {
+          ondismiss: () => setRzpOrderLoading(false)
+        },
+        handler: async (response) => {
+          try {
+            const vRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature
+              })
+            });
+            const vData = await vRes.json();
+            if (!vRes.ok || !vData.verified) {
+              throw new Error(vData.error || 'Payment signature verification failed.');
+            }
+            await finalizePaidOrder({
+              paymentMethod: 'RAZORPAY',
+              paymentRef: response.razorpay_payment_id,
+              paymentVerified: true
+            });
+          } catch (err) {
+            alert(`⚠️ ${err.message}`);
+          } finally {
+            setRzpOrderLoading(false);
+          }
+        }
+      });
+      rzp.on('payment.failed', (resp) => {
+        setRzpOrderLoading(false);
+        alert(`Payment failed: ${resp?.error?.description || 'Please retry.'}`);
+      });
+      rzp.open();
+    } catch (err) {
+      setRzpOrderLoading(false);
+      alert(`⚠️ ${err.message}`);
+    }
   };
 
   // ================= CROSS-DEVICE PUBLIC TRACKING LOOKUP =================
@@ -1221,7 +1327,7 @@ export default function MujahidElectronicApp() {
       )}`;
 
   // ================= SAVE INVOICE + KHATA LEDGER =================
-  const saveInvoiceToDb = async () => {
+  const saveInvoiceToDb = async (paymentMeta = {}) => {
     if (cart.length === 0) {
       alert('Add at least 1 product to the bill first!');
       return null;
@@ -1248,8 +1354,8 @@ export default function MujahidElectronicApp() {
       secretProfit: estimatedBillProfit,
       paymentMode: udhaarAmount > 0 && paidAmount === 0 ? 'UDHAAR' : paymentMode,
       paymentBreakdown,
-      qrUsed: activeQr.name,
-      upiIdUsed: activeQr.upiId,
+      qrUsed: paymentMeta.razorpayPaymentId ? 'Razorpay Live QR' : activeQr.name,
+      upiIdUsed: paymentMeta.razorpayPaymentId || activeQr.upiId,
       createdAt,
       createdAtIso: updatedAt,
       dateOnly,
@@ -1359,7 +1465,84 @@ export default function MujahidElectronicApp() {
     setCashPaidInput('');
     setUpiPaidInput('');
     setOtherPaidInput('');
+    setRzpPosQr(null);
+    setRzpPosQrError('');
   };
+
+  const handleGeneratePosRazorpayQr = async () => {
+    const qrAmt = paymentMode === 'SPLIT' ? (Number(upiPaidInput) || 0) : (paidAmount > 0 ? paidAmount : finalPayable);
+    if (qrAmt < 1) return setRzpPosQrError('Enter at least ₹1 to generate a Razorpay Live QR.');
+    setRzpPosQrLoading(true);
+    setRzpPosQrError('');
+    setRzpPosQrStatus('');
+    try {
+      const res = await fetch('/api/razorpay/qr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Math.round(qrAmt * 100),
+          customerName: custName.trim(),
+          customerPhone: custPhone.replace(/\D/g, '').slice(-10),
+          description: 'Mujahid Electronic Goods - POS Bill',
+          receipt: `POS-${Date.now().toString().slice(-6)}`
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.qr_id || !data.short_url) {
+        throw new Error(data.error || 'Could not generate Razorpay Live QR.');
+      }
+      setRzpPosQr({ qr_id: data.qr_id, short_url: data.short_url, amount: qrAmt });
+      setRzpPosQrStatus('Waiting for customer payment...');
+    } catch (err) {
+      setRzpPosQrError(err.message);
+    } finally {
+      setRzpPosQrLoading(false);
+    }
+  };
+
+  const handleCancelPosRazorpayQr = async () => {
+    const oldId = rzpPosQr?.qr_id;
+    setRzpPosQr(null);
+    setRzpPosQrStatus('');
+    if (oldId) {
+      fetch(`/api/razorpay/qr?id=${encodeURIComponent(oldId)}`, { method: 'DELETE' }).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    if (!rzpPosQr?.qr_id) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/razorpay/qr?id=${encodeURIComponent(rzpPosQr.qr_id)}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active) return;
+        if (data.paid) {
+          clearInterval(timer);
+          const payId = data.payment_id || rzpPosQr.qr_id;
+          setRzpPosQrStatus(`✓ Payment Received (${payId}) — Generating PDF bill...`);
+          setRzpPosQr(null);
+          const inv = await saveInvoiceToDb({ razorpayPaymentId: payId });
+          if (inv) {
+            generateInvoicePDF(inv);
+            resetCartAfterSale();
+          }
+        } else if (data.status === 'cancelled') {
+          clearInterval(timer);
+          setRzpPosQr(null);
+          setRzpPosQrStatus('QR cancelled.');
+        }
+      } catch {
+        // Retry on next poll tick
+      }
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rzpPosQr?.qr_id]);
 
   const buildBillText = (inv) => {
     let text = `*${SHOP_CONFIG.name} (${SHOP_CONFIG.brand})*\n`;
@@ -2670,22 +2853,42 @@ export default function MujahidElectronicApp() {
                           </div>
                         )}
 
-                        {/* Live UPI QR Preview when UPI or SPLIT is selected */}
+                        {/* Razorpay Live Dynamic QR when UPI or SPLIT is selected */}
                         {(paymentMode === 'UPI' || paymentMode === 'SPLIT') && (
-                          <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-700 space-y-2">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="text-[10px] font-bold uppercase text-slate-400">Select Shopkeeper QR:</span>
-                              <select value={selectedQrId} onChange={(e) => setSelectedQrId(Number(e.target.value))} className="bg-slate-800 rounded px-2 py-1 text-xs font-bold">
-                                {(qrs.length > 0 ? qrs : [activeQr]).map(q => <option key={q.id || 'default'} value={q.id || 1}>{q.name}</option>)}
-                              </select>
+                          <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-blue-500/40 space-y-2.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-black text-blue-400">Razorpay Live QR</span>
+                              {rzpPosQr && <span className="text-[10px] font-bold text-cyan-400 animate-pulse">AUTO-DETECTING</span>}
                             </div>
-                            <div className="flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded-lg">
-                              <div className="text-xs">
-                                <p className="font-bold">{activeQr.name}</p>
-                                <p className="text-blue-500 text-[11px]">{activeQr.upiId}</p>
+                            {rzpPosQr ? (
+                              <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-2.5 rounded-lg">
+                                <Image
+                                  src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(rzpPosQr.short_url)}`}
+                                  alt="Razorpay Live QR"
+                                  width={96}
+                                  height={96}
+                                  unoptimized
+                                  className="w-24 h-24 rounded bg-white p-1 border shrink-0"
+                                />
+                                <div className="flex-1 text-xs space-y-1">
+                                  <p className="font-black text-blue-500 text-sm">Scan to Pay ₹{rzpPosQr.amount}</p>
+                                  <p className="text-[10px] text-slate-400">Opens Razorpay UPI / GPay / PhonePe / Paytm / Cards. Bill & PDF auto-generate once paid.</p>
+                                  <button onClick={handleCancelPosRazorpayQr} className="text-[10px] font-bold text-rose-400 underline cursor-pointer">
+                                    Cancel QR
+                                  </button>
+                                </div>
                               </div>
-                              <Image src={posDynamicQrUrl} alt="UPI QR" width={64} height={64} unoptimized className="w-16 h-16 rounded bg-white p-1 border" />
-                            </div>
+                            ) : (
+                              <button
+                                onClick={handleGeneratePosRazorpayQr}
+                                disabled={rzpPosQrLoading}
+                                className="w-full bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
+                              >
+                                {rzpPosQrLoading ? 'Generating Razorpay QR...' : `Generate Razorpay Live QR (₹${paymentMode === 'SPLIT' ? (Number(upiPaidInput) || 0) : (paidAmount > 0 ? paidAmount : finalPayable)})`}
+                              </button>
+                            )}
+                            {rzpPosQrStatus && <p className="text-[11px] font-bold text-cyan-400">{rzpPosQrStatus}</p>}
+                            {rzpPosQrError && <p className="text-[11px] font-bold text-rose-400">{rzpPosQrError}</p>}
                           </div>
                         )}
 
@@ -3533,34 +3736,11 @@ export default function MujahidElectronicApp() {
             <input type="text" placeholder="Delivery Address" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
             {publicCartFinalTotal > 0 ? (
-              <div className="space-y-2.5">
-                <a
-                  href={`/pay?amount=${encodeURIComponent(publicCartFinalTotal)}&name=${encodeURIComponent(publicCustomerName)}&phone=${encodeURIComponent(publicCustomerPhone)}`}
-                  className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold py-2.5 rounded-xl text-xs shadow-lg"
-                >
-                  <CreditCard className="w-4 h-4" /> Pay ₹{publicCartFinalTotal} Online (Card / UPI via Razorpay)
-                </a>
-                <div className="bg-slate-100 dark:bg-slate-900/70 p-3 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700 text-xs">
-                  <Image
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(`upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${publicCartFinalTotal}&cu=INR`)}`}
-                    alt="Shop UPI QR"
-                    width={80}
-                    height={80}
-                    unoptimized
-                    className="w-20 h-20 rounded bg-white p-1 border shrink-0"
-                  />
-                  <div className="flex-1 space-y-1.5">
-                    <p className="font-bold text-blue-500">Or Scan & Pay ₹{publicCartFinalTotal} via UPI</p>
-                    <p className="text-[10px] text-slate-400">UPI ID: {activeQr.upiId}</p>
-                    <input
-                      type="text"
-                      placeholder="Enter 12-digit UTR / Ref No."
-                      value={checkoutUtr}
-                      onChange={(e) => setCheckoutUtr(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-600 text-xs outline-none"
-                    />
-                  </div>
-                </div>
+              <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/35 text-xs space-y-1">
+                <p className="font-black text-blue-400">Razorpay Secure Checkout</p>
+                <p className="text-slate-300 text-[11px]">
+                  All online orders are paid securely via Razorpay — UPI (GPay, PhonePe, Paytm, BHIM), Credit / Debit / ATM Cards, Netbanking & Wallets.
+                </p>
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 text-xs font-bold text-center">
@@ -3575,9 +3755,14 @@ export default function MujahidElectronicApp() {
 
             <button
               onClick={handlePlaceDirectOrder}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer"
+              disabled={rzpOrderLoading}
+              className="w-full bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold py-3 rounded-xl text-xs shadow-lg cursor-pointer disabled:opacity-60"
             >
-              ✅ Confirm Payment & Place Order (₹{publicCartFinalTotal})
+              {rzpOrderLoading
+                ? 'Opening Razorpay Checkout...'
+                : publicCartFinalTotal <= 0
+                  ? '✅ Confirm Order (₹0)'
+                  : `🔒 Pay ₹${publicCartFinalTotal} via Razorpay`}
             </button>
               </>
             )}
