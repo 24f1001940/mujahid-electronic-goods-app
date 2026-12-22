@@ -237,36 +237,46 @@ export default function MujahidElectronicApp() {
   const runCloudSync = useCallback(async ({ replaceCloud = false, notify = false } = {}) => {
     if (!isOnlineRef.current) {
       setSyncStatusInfo((prev) => ({ ...prev, state: 'offline', message: 'Offline — changes saved locally' }));
-      if (notify) showToast('Offline — changes saved locally and will sync when online.', 'info');
+      if (notify) showToast('Offline — changes saved locally.', 'info');
       return { success: false };
     }
-    if (syncInFlight.current || !isAdminRef.current) return { success: false };
+    if (syncInFlight.current) return { success: false };
     syncInFlight.current = true;
     setSyncingCloud(true);
-    setSyncStatusInfo((prev) => ({ ...prev, state: 'syncing', message: 'Syncing with Supabase...' }));
+    setSyncStatusInfo((prev) => ({ ...prev, state: 'syncing', message: 'Syncing Firebase...' }));
     try {
-      const result = await syncDeviceWithCloud({ replaceCloud });
-      if (result.success) {
-        if (result.resetApplied) clearClientDataAfterCloudReset();
-        await refreshAllData();
-        setSyncStatusInfo({ state: 'synced', message: result.message, syncedAt: result.syncedAt || new Date().toISOString() });
-        if (notify) showToast(result.message, 'success');
-      } else {
-        setSyncStatusInfo((prev) => ({ ...prev, state: 'error', message: result.message || 'Cloud sync failed' }));
-        if (notify) showToast(result.message || 'Cloud sync failed', 'error');
+      // 1. Always sync live Firebase Firestore products & orders FIRST (fast & single source of truth!)
+      const pubRes = await fetch('/api/public-sync', { cache: 'no-store' });
+      const pubData = await pubRes.json().catch(() => null);
+      if (pubData && (pubData.success || pubData.productsSynced)) {
+        await safeMergePublicData(pubData);
       }
-      return result;
+      if (isAdminRef.current) {
+        const ordRes = await fetch('/api/firebase-order', { cache: 'no-store' });
+        if (ordRes.ok) {
+          const ordData = await ordRes.json().catch(() => null);
+          if (ordData?.success && Array.isArray(ordData.orders)) {
+            await db.orders.clear();
+            if (ordData.orders.length > 0) {
+              await db.orders.bulkPut(ordData.orders.map((o, idx) => ({ ...o, id: idx + 1 })));
+            }
+          }
+        }
+      }
+      await refreshAllData();
+      const syncedAt = new Date().toISOString();
+      setSyncStatusInfo({ state: 'synced', message: 'Synced with Firebase', syncedAt });
+      if (notify) showToast('Synced live with Firebase!', 'success');
+      return { success: true, syncedAt };
+    } catch (err) {
+      setSyncStatusInfo({ state: 'error', message: err?.message || 'Sync failed' });
+      if (notify) showToast(err?.message || 'Sync failed', 'error');
+      return { success: false };
     } finally {
       syncInFlight.current = false;
       setSyncingCloud(false);
-      if (syncRequestedWhileBusy.current) {
-        syncRequestedWhileBusy.current = false;
-        window.setTimeout(() => {
-          if (isAdminRef.current && isOnlineRef.current) runCloudSync();
-        }, 350);
-      }
     }
-  }, [clearClientDataAfterCloudReset, refreshAllData, showToast]);
+  }, [refreshAllData, showToast]);
 
   const scheduleAutoSync = useCallback(() => {
     if (!isAdminRef.current || !isOnlineRef.current) return;
@@ -280,7 +290,18 @@ export default function MujahidElectronicApp() {
     }, 800);
   }, [runCloudSync]);
 
-  // Client Initialization + Persistent Cart + Supabase Public Sync
+  const runCloudSyncRef = useRef(runCloudSync);
+  runCloudSyncRef.current = runCloudSync;
+
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    const t = window.setInterval(() => {
+      runCloudSyncRef.current?.();
+    }, 20_000);
+    return () => window.clearInterval(t);
+  }, [isAdmin]);
+
+  // Client Initialization + Persistent Cart + Firebase Public Sync
   useEffect(() => {
     const todayTimer = window.setTimeout(() => setTodayStr(getIstDateKey()), 0);
 
@@ -1340,28 +1361,35 @@ export default function MujahidElectronicApp() {
     showToast?.(`Signed in as ${profile.name}`, 'success');
   };
 
+  const [loginLoading, setLoginLoading] = useState(false);
+
   const handleAdminLogin = async (e) => {
     e.preventDefault();
+    if (loginLoading) return;
     setLoginError('');
+    setLoginLoading(true);
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail, password: loginPin })
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPin })
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setLoginError(result.message || 'Unable to sign in.');
+        setLoginError(result.message || 'Incorrect email or password.');
         return;
       }
       isAdminRef.current = true;
       setIsAdmin(true);
       setShowLoginModal(false);
       setLoginPin('');
-      fetchDbSchemaStatus();
-      runCloudSync();
+      setAdminTab('dashboard');
+      await runCloudSync();
     } catch {
       setLoginError('Unable to reach the authentication service.');
+    } finally {
+      setLoginLoading(false);
     }
   };
 
@@ -2781,7 +2809,7 @@ export default function MujahidElectronicApp() {
                 <section className="space-y-6 animate-fade-in">
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[
-                      { label: 'Today Sales', value: `₹${todayTotalSales.toLocaleString('en-IN')}`, detail: `${todayInvoices.length} invoices`, tone: 'cyan' },
+                      { label: 'Today Sales', value: `₹${todayTotalSales.toLocaleString('en-IN')}`, detail: `${todayOnlineOrders.length} online · ${todayInvoices.length} POS`, tone: 'cyan' },
                       { label: 'Cash Collected', value: `₹${todayCashCollected.toLocaleString('en-IN')}`, detail: 'POS Cash', tone: 'blue' },
                       { label: 'Online / Razorpay', value: `₹${todayUpiCollected.toLocaleString('en-IN')}`, detail: 'Razorpay Checkout & Live QR', tone: 'violet' },
                       { label: 'Outstanding Dues', value: `₹${totalMarketUdhaarPending.toLocaleString('en-IN')}`, detail: `${khataList.length} customers`, tone: 'amber' },
@@ -2811,29 +2839,29 @@ export default function MujahidElectronicApp() {
               {/* TAB: 2-STEP COUNTER BILLING (POS) WITH SMART CONSTRAINTS */}
               {adminTab === 'pos' && (
                 <div className="pos-workspace grid grid-cols-1 xl:grid-cols-12 gap-5 animate-fade-in">
-                  <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[75vh] overflow-y-auto pr-1">
+                  <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-3 auto-rows-max content-start items-start max-h-[76vh] overflow-y-auto pr-1 pb-4">
                     {filteredProducts.map((prod) => {
                       const outOfStock = (Number(prod.stock) || 0) <= 0;
                       return (
-                        <div key={prod.id} className={`admin-product-card bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between ${outOfStock ? 'opacity-60' : ''}`}>
+                        <div key={prod.id} className={`admin-product-card shrink-0 min-h-[86px] bg-white dark:bg-slate-800 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 flex gap-3 items-center justify-between ${outOfStock ? 'opacity-60' : ''}`}>
                           <div className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" onClick={() => !outOfStock && addToCart(prod)}>
-                            <SafeImage src={prod.image} alt={prod.name} className="w-14 h-14 rounded-xl object-contain shrink-0 bg-white" />
-                            <div className="min-w-0">
-                              <h4 className="font-bold text-xs sm:text-sm truncate">{getProductName(prod)}</h4>
+                            <SafeImage src={prod.image} alt={prod.name} className="w-14 h-14 rounded-xl object-contain shrink-0 bg-white p-0.5 border border-slate-200 dark:border-slate-600" />
+                            <div className="min-w-0 space-y-0.5">
+                              <h4 className="font-bold text-xs sm:text-sm leading-snug line-clamp-2">{getProductName(prod)}</h4>
                               <p className="text-[11px] text-slate-400">
-                                Stock: <b className={outOfStock ? 'text-rose-500' : 'text-blue-500'}>{prod.stock}</b>
+                                Stock: <b className={outOfStock ? 'text-rose-500' : 'text-blue-400'}>{prod.stock}</b>
                               </p>
-                              {showSecretCost && <p className="text-[10px] text-amber-500 font-bold">Cost: ₹{prod.costPrice} | Min: ₹{prod.minPrice}</p>}
+                              {showSecretCost && <p className="text-[10px] text-amber-400 font-bold">CP: ₹{prod.costPrice} · Min: ₹{prod.minPrice}</p>}
                             </div>
                           </div>
-                          <div className="text-right">
-                            <span className="text-base font-black text-cyan-400 block">₹{prod.displayPrice}</span>
+                          <div className="text-right shrink-0 space-y-1">
+                            <span className="text-sm sm:text-base font-black text-cyan-400 block whitespace-nowrap">₹{prod.displayPrice}</span>
                             <button
                               disabled={outOfStock}
                               onClick={() => addToCart(prod)}
-                              className="bg-blue-600 disabled:bg-slate-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg mt-1 cursor-pointer disabled:cursor-not-allowed"
+                              className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                             >
-                              {outOfStock ? 'Empty' : '+ Bill'}
+                              {outOfStock ? 'Empty' : '+ Add'}
                             </button>
                           </div>
                         </div>
@@ -3172,19 +3200,19 @@ export default function MujahidElectronicApp() {
                     <input type="text" placeholder="Product Name" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input type="text" placeholder="Category" value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="text" lang="hi" placeholder="Hindi product name (optional)" value={newProd.hi} onChange={(e) => setNewProd({ ...newProd, hi: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-                      <input type="text" lang="ur" dir="rtl" placeholder="Urdu product name (optional)" value={newProd.ur} onChange={(e) => setNewProd({ ...newProd, ur: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="text" lang="hi" placeholder="Hindi Name (opt)" value={newProd.hi} onChange={(e) => setNewProd({ ...newProd, hi: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="text" lang="ur" dir="rtl" placeholder="Urdu Name (opt)" value={newProd.ur} onChange={(e) => setNewProd({ ...newProd, ur: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
                     <input type="text" placeholder="Search Tags (ahu, nb15, tar)" value={newProd.keywords} onChange={(e) => setNewProd({ ...newProd, keywords: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="number" placeholder="SP (Selling Price ₹)" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
-                      <input type="number" placeholder="Max Price (MRP ₹)" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="SP (Selling ₹)" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
+                      <input type="number" placeholder="Max Price (MRP)" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
                     <input type="text" placeholder="Color Variants (optional: Black, Silver, Blue)" value={newProd.colorVariants || ''} onChange={(e) => setNewProd({ ...newProd, colorVariants: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-3 gap-2">
-                      <input type="number" placeholder="Min ₹" value={newProd.minPrice} onChange={(e) => setNewProd({ ...newProd, minPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-                      <input type="number" placeholder="Cost ₹" value={newProd.costPrice} onChange={(e) => setNewProd({ ...newProd, costPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-                      <input type="number" placeholder="Stock Qty" value={newProd.stock} onChange={(e) => setNewProd({ ...newProd, stock: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="CP ₹" value={newProd.costPrice} onChange={(e) => setNewProd({ ...newProd, costPrice: e.target.value })} className="min-w-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="Min ₹" value={newProd.minPrice} onChange={(e) => setNewProd({ ...newProd, minPrice: e.target.value })} className="min-w-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="Stock" value={newProd.stock} onChange={(e) => setNewProd({ ...newProd, stock: e.target.value })} className="min-w-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
                     <textarea rows={2} placeholder="Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
@@ -3202,7 +3230,7 @@ export default function MujahidElectronicApp() {
                     <div className="p-3 rounded-xl border border-dashed border-slate-500 text-center">
                       <label className="cursor-pointer flex flex-col items-center text-xs text-blue-500 font-bold">
                         <Upload className="w-4 h-4 mb-1" />
-                        <span>Upload 1–4 Product Photos (Auto-Compressed)</span>
+                        <span>Upload 1–8 Product Photos (Auto-Compressed)</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -3306,18 +3334,37 @@ export default function MujahidElectronicApp() {
                         <select
                           value={order.status || 'NEW'}
                           onChange={async (e) => {
-                            await db.orders.update(order.id, { status: e.target.value, updatedAt: new Date().toISOString() });
+                            const updatedOrder = { ...order, status: e.target.value, updatedAt: new Date().toISOString() };
+                            await db.orders.put(updatedOrder);
+                            fetch('/api/firebase-order', {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ order: updatedOrder })
+                            }).catch(() => {});
                             await refreshAllData();
-                            scheduleAutoSync();
                           }}
                           className="bg-white dark:bg-slate-800 rounded px-2 py-1 font-bold block ml-auto"
                         >
                           <option value="NEW">New</option>
                           <option value="CONFIRMED">Confirmed</option>
-                          <option value="READY">Ready</option>
+                          <option value="PACKED">Packed</option>
                           <option value="DELIVERED">Delivered</option>
                         </select>
-                        <button onClick={() => handleLoadOrderIntoPos(order)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">🧾 Load into POS</button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button onClick={() => handleLoadOrderIntoPos(order)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">🧾 Load POS</button>
+                          <button
+                            onClick={async () => {
+                              if (!confirm(`Delete order ${order.orderNo}?`)) return;
+                              await fetch(`/api/firebase-order?orderNo=${encodeURIComponent(order.orderNo)}`, { method: 'DELETE' }).catch(() => {});
+                              await db.orders.delete(order.id);
+                              await refreshAllData();
+                            }}
+                            aria-label={`Delete order ${order.orderNo}`}
+                            className="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -3972,7 +4019,9 @@ export default function MujahidElectronicApp() {
             <input type="email" placeholder="Admin Email (saqib29abubakar@gmail.com)" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             <input type="password" placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             {loginError && <p className="text-xs font-semibold text-red-500">{loginError}</p>}
-            <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">Unlock Admin Suite</button>
+            <button type="submit" disabled={loginLoading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">
+              {loginLoading ? 'Signing in...' : 'Unlock Admin Suite'}
+            </button>
             <div className="flex items-center gap-2">
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
               <span className="text-[10px] font-bold text-slate-400">OR</span>

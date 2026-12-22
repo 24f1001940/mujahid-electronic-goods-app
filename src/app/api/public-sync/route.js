@@ -161,7 +161,7 @@ export async function GET(request) {
       customerData = await fetchCustomerRecords(supabase, lookupPhone, queryRef);
     }
 
-    // Merge live Firebase Firestore orders so Phone 2 orders appear on Website Admin & matching Customer Profiles!
+    // Use Firebase Firestore as the SINGLE SOURCE OF TRUTH for orders so stale Supabase test orders never resurrect!
     const cookieStore = await cookies();
     const isAdminReq = verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value);
     const lookupEmail = String(searchParams.get('email') || '').trim().toLowerCase();
@@ -175,16 +175,9 @@ export async function GET(request) {
       if (queryRef && String(o.orderNo || '').trim().toLowerCase() === queryRef) return true;
       return false;
     });
-    const mergedOrdersMap = new Map();
-    for (const o of [...(customerData.orders || []), ...visibleFirestoreOrders]) {
-      if (o?.orderNo) {
-        const prev = mergedOrdersMap.get(o.orderNo);
-        const tsNew = Date.parse(o.updatedAt || '') || 0;
-        const tsPrev = Date.parse(prev?.updatedAt || '') || 0;
-        if (!prev || tsNew >= tsPrev) mergedOrdersMap.set(o.orderNo, o);
-      }
-    }
-    customerData.orders = Array.from(mergedOrdersMap.values());
+    customerData.orders = visibleFirestoreOrders.sort((a, b) =>
+      String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''))
+    );
     const currentSyncState = await getCloudSyncState();
     if (currentSyncState.resetting || currentSyncState.epoch !== syncState.epoch) {
       return NextResponse.json({ success: false, offline: true, syncEpoch: currentSyncState.epoch, error: 'The shop database is resetting. Retry shortly.' }, { status: 503, headers: NO_STORE });
