@@ -1318,24 +1318,31 @@ export default function MujahidElectronicApp() {
   };
 
   // ================= ADMIN LOGIN =================
-  const handleGoogleAuthSuccess = async (data) => {
+  const handleGoogleAuthSuccess = async (data, { requireAdmin = false } = {}) => {
     const user = data?.user;
-    if (!user?.email) return;
+    if (!user?.email) {
+      setLoginError('Google account email missing. Please try again.');
+      return;
+    }
     if (data.isAdmin) {
       setIsAdmin(true);
       isAdminRef.current = true;
+      setLoginError('');
       setShowLoginModal(false);
       setShowCustomerModal(false);
       setAdminTab('dashboard');
       showToast?.('Welcome, Owner! Signed in via Google.', 'success');
-      fetchDbSchemaStatus?.();
-      runCloudSync?.();
+      await runCloudSync();
+      return;
+    }
+    if (requireAdmin) {
+      setLoginError(`Signed in as ${user.email}, but Admin access is reserved for saqib29abubakar@gmail.com.`);
       return;
     }
     // Customer signed in via Google
     const cleanEmail = user.email.toLowerCase();
-    const existing = await db.customers.where('email').equalsIgnoreCase(cleanEmail).first();
-    let profile = existing;
+    const allCusts = await db.customers.toArray();
+    let profile = allCusts.find((c) => String(c.email || '').toLowerCase() === cleanEmail);
     if (!profile) {
       let h = 0;
       for (let i = 0; i < cleanEmail.length; i++) h = (h * 31 + cleanEmail.charCodeAt(i)) >>> 0;
@@ -1351,12 +1358,25 @@ export default function MujahidElectronicApp() {
         updatedAt: nowIso
       };
       await safeMergeByUniqueKey(db.customers, [profile], 'phone');
+      const saved = await db.customers.where('phone').equals(profile.phone).first();
+      if (saved) profile = saved;
     }
     localStorage.setItem('meg_customer_phone', profile.phone);
     setCurrentCustomer(profile);
     setPublicCustomerName(profile.name || '');
     setPublicCustomerPhone(profile.phone || '');
     setShowCustomerModal(false);
+    // Also fetch any orders matching this customer's Google email or phone
+    try {
+      const ordRes = await fetch(
+        `/api/public-sync?phone=${encodeURIComponent(profile.phone)}&email=${encodeURIComponent(cleanEmail)}`,
+        { cache: 'no-store' }
+      );
+      const ordData = await ordRes.json().catch(() => null);
+      if (ordData?.orders?.length) {
+        await safeMergeByUniqueKey(db.orders, ordData.orders, 'orderNo');
+      }
+    } catch {}
     await refreshAllData();
     showToast?.(`Signed in as ${profile.name}`, 'success');
   };
@@ -4011,27 +4031,31 @@ export default function MujahidElectronicApp() {
       {/* ==================== ADMIN LOGIN MODAL ==================== */}
       {showLoginModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <form onSubmit={handleAdminLogin} className="bg-white dark:bg-slate-800 rounded-2xl p-6 max-w-sm w-full border border-slate-700 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 max-w-sm w-full border border-slate-700 shadow-2xl space-y-4">
             <div className="flex justify-between items-center">
-              <h3 className="font-black text-lg">🔒 Owner / Son Admin Login</h3>
+              <h3 className="font-black text-lg">🔒 Owner Admin Login</h3>
               <button type="button" onClick={() => setShowLoginModal(false)} className="text-xs text-slate-400 cursor-pointer">Close</button>
             </div>
-            <input type="email" placeholder="Admin Email (saqib29abubakar@gmail.com)" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
-            <input type="password" placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
-            {loginError && <p className="text-xs font-semibold text-red-500">{loginError}</p>}
-            <button type="submit" disabled={loginLoading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">
-              {loginLoading ? 'Signing in...' : 'Unlock Admin Suite'}
-            </button>
+            <form onSubmit={handleAdminLogin} className="space-y-3">
+              <input type="email" required placeholder="Admin Email (saqib29abubakar@gmail.com)" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
+              <input type="password" required placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
+              {loginError && <p className="text-xs font-semibold text-red-400">{loginError}</p>}
+              <button type="submit" disabled={loginLoading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">
+                {loginLoading ? 'Signing in...' : 'Unlock Admin Suite'}
+              </button>
+            </form>
             <div className="flex items-center gap-2">
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
               <span className="text-[10px] font-bold text-slate-400">OR</span>
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
             </div>
+            {/* Rendered OUTSIDE <form> so Google popup is never intercepted by form submit */}
             <GoogleSignInButton
-              onSuccess={handleGoogleAuthSuccess}
+              text="signin_with"
+              onSuccess={(data) => handleGoogleAuthSuccess(data, { requireAdmin: true })}
               onError={(msg) => setLoginError(msg)}
             />
-          </form>
+          </div>
         </div>
       )}
     </div>

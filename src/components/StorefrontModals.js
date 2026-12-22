@@ -359,6 +359,7 @@ export function CustomerAuthWalletModal({
         </div>
 
         {!customer ? (
+          <div className="space-y-3">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -401,16 +402,18 @@ export function CustomerAuthWalletModal({
             >
               {mode === 'login' ? 'New customer? Create an account' : 'Already have an account? Login'}
             </button>
+          </form>
             <div className="flex items-center gap-2 pt-1">
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
               <span className="text-[10px] font-bold text-slate-400">OR</span>
               <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
             </div>
+            {/* Rendered OUTSIDE <form> so Google popup is never intercepted by form submit */}
             <GoogleSignInButton
               onSuccess={(data) => onGoogleSuccess?.(data)}
               onError={(msg) => setAuthError(msg)}
             />
-          </form>
+          </div>
         ) : (
           <div className="space-y-4">
             {/* 4 Customer Profile Tabs */}
