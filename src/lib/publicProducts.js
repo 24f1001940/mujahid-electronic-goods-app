@@ -9,9 +9,10 @@ export const PUBLIC_INITIAL_PRODUCTS = [
     category: 'Portable PA & Mics',
     keywords: 'dawat mic bag set tabligh markaz speaker دعوت',
     displayPrice: 1850,
+    mrp: 2300,
     warranty: '6 Months Repair Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 2,
@@ -19,12 +20,13 @@ export const PUBLIC_INITIAL_PRODUCTS = [
     name: 'Ahuja NBA-15 Portable Speaker/Amplifier',
     hi: 'अहूजा NBA-15 स्पीकर',
     ur: 'اہوجا NBA-15 اسپیکر',
-    category: 'Amplifiers',
-    keywords: 'ahuja nba 15 nba-15 speaker amplifier pa system ahu nb15',
+    category: 'Portable PA & Mics',
+    keywords: 'ahuja mic nba 15 nba-15 speaker amplifier pa system',
     displayPrice: 2600,
+    mrp: 3490,
     warranty: '1 Year Ahuja Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 3,
@@ -33,24 +35,26 @@ export const PUBLIC_INITIAL_PRODUCTS = [
     hi: 'अजंता दीवार घड़ी OLC-302',
     ur: 'اجنتا وال کلاک OLC-302',
     category: 'Clocks & Home',
-    keywords: 'ajanta olc 302 olc-302 wall clock ghadi ajn',
+    keywords: 'ajanta olc 302 wall clock ghadi',
     displayPrice: 1500,
+    mrp: 1850,
     warranty: '1 Year Machine Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 4,
-    slug: 'milton-thermos-1-litre-flask',
-    name: 'Milton Thermos 1 Litre Flask',
-    hi: 'मिल्टन थर्मस 1 लीटर',
-    ur: 'ملٹن تھرمس 1 لیٹر',
-    category: 'Appliances',
-    keywords: 'milton thermos 1l 1 litre bottle flask garam pani mil thr',
-    displayPrice: 950,
-    warranty: 'Checking Warranty',
+    slug: 'philips-bt1215-beard-trimmer',
+    name: 'Philips BT1215 USB Beard Trimmer',
+    hi: 'फिलिप्स BT1215 ट्रिमर',
+    ur: 'فلپس BT1215 ٹرمر',
+    category: 'Trimmers & Grooming',
+    keywords: 'philips bt1215 trimmer beard grooming',
+    displayPrice: 999,
+    mrp: 1295,
+    warranty: '2 Years Philips Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 5,
@@ -61,47 +65,51 @@ export const PUBLIC_INITIAL_PRODUCTS = [
     category: 'Portable PA & Mics',
     keywords: 'mz mic microphone vocal audio',
     displayPrice: 600,
+    mrp: 750,
     warranty: 'Checking Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 6,
-    slug: 'mic-wire-15-meter-heavy-duty',
-    name: 'Mic Wire 15 Meter (Heavy Duty)',
-    hi: 'माइक तार 15 मीटर',
-    ur: 'مائیک تار 15 میٹر',
-    category: 'Cables & Wires',
-    keywords: 'mic wire 15m 15 meter tar cable lead pandrah',
-    displayPrice: 300,
-    warranty: 'No Warranty',
+    slug: 'classic-digital-steel-wrist-watch',
+    name: 'Classic Digital Steel Wrist Watch',
+    hi: 'क्लासिक डिजिटल घड़ी',
+    ur: 'کلاسک ڈیجیٹل گھڑی',
+    category: 'Watches',
+    keywords: 'watch wrist watch digital steel watches ghadi',
+    displayPrice: 699,
+    mrp: 999,
+    warranty: '6 Months Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 7,
-    slug: 'mic-wire-20-meter-heavy-duty',
-    name: 'Mic Wire 20 Meter (Heavy Duty)',
-    hi: 'माइक तार 20 मीटर',
-    ur: 'مائیک تار 20 میٹر',
-    category: 'Cables & Wires',
-    keywords: 'mic wire 20m 20 meter tar cable lead bees',
-    displayPrice: 400,
-    warranty: 'No Warranty',
+    slug: 'portable-bt-speaker-bass',
+    name: 'Portable Heavy-Bass Wireless Speaker',
+    hi: 'पोर्टेबल वायरलेस स्पीकर',
+    ur: 'پورٹ ایبل وائرلیس اسپیکر',
+    category: 'Audio & Speakers',
+    keywords: 'speaker bluetooth wireless audio bass sound',
+    displayPrice: 1150,
+    mrp: 1599,
+    warranty: '6 Months Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   },
   {
     id: 8,
-    slug: 'boli-shaver-machine-trimmer',
-    name: 'Boli Shaver Machine / Trimmer',
-    hi: 'बोली शेवर मशीन',
-    ur: 'بولی شیور مشین',
-    category: 'Grooming',
-    keywords: 'boli shaver machine trimmer bol shv',
-    displayPrice: 320,
+    slug: 'htc-at-115-trimmer',
+    name: 'HTC AT-115 Rechargeable Trimmer',
+    hi: 'HTC AT-115 ट्रिमर',
+    ur: 'ایچ ٹی سی AT-115 ٹرمر',
+    category: 'Trimmers & Grooming',
+    keywords: 'htc at115 trimmer grooming shaver',
+    displayPrice: 480,
+    mrp: 620,
     warranty: 'Checking Warranty',
     available: true,
-    image: '/product-placeholder.svg'
+    image: '/shop-logo.jpg'
   }
 ];
