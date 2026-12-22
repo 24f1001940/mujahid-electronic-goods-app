@@ -27,6 +27,29 @@ function isRateLimited(key) {
   return current.count > MAX_LOGIN_ATTEMPTS;
 }
 
+const FIREBASE_ADMIN_UID = 'Vi9cz8oxypVIUYX6vMBisJNjehK2';
+
+async function verifyFirebaseAdminCredentials(email, password) {
+  const apiKey = process.env.FIREBASE_WEB_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '';
+  if (!apiKey) return false;
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, returnSecureToken: true })
+      }
+    );
+    if (!res.ok) return false;
+    const data = await res.json();
+    const expectedUid = process.env.FIREBASE_ADMIN_UID || FIREBASE_ADMIN_UID;
+    return Boolean(data?.localId && data.localId === expectedUid);
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(request) {
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > MAX_LOGIN_BODY_BYTES) {
@@ -65,14 +88,20 @@ export async function POST(request) {
   const email = typeof body?.email === 'string' && body.email.length <= 254 ? body.email : '';
   const password = typeof body?.password === 'string' && body.password.length <= 256 ? body.password : '';
 
-  if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || !process.env.AUTH_SECRET) {
+  const hasEnvAdmin = Boolean(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD && process.env.AUTH_SECRET);
+  const hasFirebaseAdmin = Boolean(
+    process.env.AUTH_SECRET && (process.env.FIREBASE_WEB_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY)
+  );
+  if (!hasEnvAdmin && !hasFirebaseAdmin) {
     return NextResponse.json(
       { success: false, message: 'Admin authentication is not configured on the server.' },
       { status: 503 }
     );
   }
 
-  if (!verifyAdminCredentials(email, password)) {
+  const matchedEnv = hasEnvAdmin && verifyAdminCredentials(email, password);
+  const matchedFirebase = !matchedEnv && hasFirebaseAdmin && (await verifyFirebaseAdminCredentials(email, password));
+  if (!matchedEnv && !matchedFirebase) {
     return NextResponse.json({ success: false, message: 'Incorrect admin credentials.' }, { status: 401 });
   }
   loginAttempts.delete(rateLimitKey);
