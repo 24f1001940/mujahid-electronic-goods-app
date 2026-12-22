@@ -54,6 +54,27 @@ export default function PayPage() {
         order_id: data.order_id,
         prefill: { name: name || 'Customer', contact: phone || '' },
         theme: { color: '#1d4ed8' },
+        retry: { enabled: true, max_count: 3 },
+        config: {
+          display: {
+            blocks: {
+              upi_block: {
+                name: 'Pay via UPI (GPay / PhonePe / Paytm / BHIM)',
+                instruments: [{ method: 'upi' }]
+              },
+              card_block: {
+                name: 'Credit / Debit / ATM Card',
+                instruments: [{ method: 'card' }]
+              },
+              other_block: {
+                name: 'Netbanking & Wallets',
+                instruments: [{ method: 'netbanking' }, { method: 'wallet' }]
+              }
+            },
+            sequence: ['block.upi_block', 'block.card_block', 'block.other_block'],
+            preferences: { show_default_blocks: true }
+          }
+        },
         modal: {
           ondismiss: () => {
             setLoading(false);
