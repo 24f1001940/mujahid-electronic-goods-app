@@ -433,6 +433,17 @@ export default function MujahidElectronicApp() {
   };
 
   const handleCloudSync = async () => {
+    setSyncingCloud(true);
+    try {
+      const pubRes = await fetch('/api/public-sync', { cache: 'no-store' });
+      const pubData = await pubRes.json().catch(() => null);
+      if (pubData && (pubData.success || pubData.productsSynced)) {
+        await safeMergePublicData(pubData);
+        await refreshAllData();
+      }
+    } catch {
+      // Fall through to standard cloud sync
+    }
     await runCloudSync({ notify: true });
   };
 
@@ -3887,7 +3898,7 @@ export default function MujahidElectronicApp() {
               <h3 className="font-black text-lg">🔒 Owner / Son Admin Login</h3>
               <button type="button" onClick={() => setShowLoginModal(false)} className="text-xs text-slate-400 cursor-pointer">Close</button>
             </div>
-            <input type="email" placeholder="Admin Email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
+            <input type="email" placeholder="Admin Email (saqib29abubakar@gmail.com)" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             <input type="password" placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             {loginError && <p className="text-xs font-semibold text-red-500">{loginError}</p>}
             <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">Unlock Admin Suite</button>

@@ -84,30 +84,42 @@ export async function fetchFirestoreProductsPublic() {
   const docs = await fetchFirestoreCollection('products');
   return docs
     .filter((p) => p && !p.isDeleted && p.isActive !== false && p.name)
-    .map((p) => ({
-      id: Number(p.id) || Date.now(),
-      name: String(p.name || ''),
-      hi: String(p.hi || p.name || ''),
-      ur: String(p.ur || p.name || ''),
-      brand: String(p.brand || 'Mujahid'),
-      category: String(p.category || 'Audio & Electronics'),
-      keywords: String(p.keywords || `${p.name || ''} ${p.brand || ''} ${p.category || ''}`),
-      displayPrice: Number(p.displayPrice) || 0,
-      mrp: Number(p.mrp) || Number(p.displayPrice) || 0,
-      stock: Number(p.stock) || 0,
-      available: p.available !== false && (Number(p.stock) || 0) > 0,
-      warranty: String(p.warranty || '6 Months Warranty'),
-      description: String(p.description || ''),
-      image: String(p.imageBase64 || p.image || ''),
-      images: [p.imageBase64 || p.image, ...(Array.isArray(p.extraImagesBase64) ? p.extraImagesBase64 : [])]
-        .filter((x) => typeof x === 'string' && x.length > 0)
-        .slice(0, 8),
-      colorVariants: Array.isArray(p.colorVariants) ? p.colorVariants : [],
-      rating: Number(p.rating) || 4.6,
-      featured: Boolean(p.featured),
-      arrivalDateKey: String(p.arrivalDateKey || ''),
-      updatedAt: String(p.updatedAt || new Date().toISOString())
-    }));
+    .map((p) => {
+      const resImg = p.imageRes ? `/images/${p.imageRes}.jpg` : '';
+      const galleryResImgs = Array.isArray(p.galleryRes)
+        ? p.galleryRes.filter((x) => typeof x === 'string' && x.length > 0).map((x) => `/images/${x}.jpg`)
+        : [];
+      const primaryImg = String(p.imageBase64 || p.image || resImg || '');
+      const allImgs = [
+        p.imageBase64 || p.image,
+        ...(Array.isArray(p.extraImagesBase64) ? p.extraImagesBase64 : []),
+        resImg,
+        ...galleryResImgs
+      ]
+        .filter((x) => typeof x === 'string' && x.length > 0);
+      return {
+        id: Number(p.id) || Date.now(),
+        name: String(p.name || ''),
+        hi: String(p.hi || p.name || ''),
+        ur: String(p.ur || p.name || ''),
+        brand: String(p.brand || 'Mujahid'),
+        category: String(p.category || 'Audio & Electronics'),
+        keywords: String(p.keywords || `${p.name || ''} ${p.brand || ''} ${p.category || ''}`),
+        displayPrice: Number(p.displayPrice) || 0,
+        mrp: Number(p.mrp) || Number(p.displayPrice) || 0,
+        stock: Number(p.stock) || 0,
+        available: p.available !== false && (Number(p.stock) || 0) > 0,
+        warranty: String(p.warranty || '6 Months Warranty'),
+        description: String(p.description || ''),
+        image: primaryImg,
+        images: Array.from(new Set(allImgs)).slice(0, 8),
+        colorVariants: Array.isArray(p.colorVariants) ? p.colorVariants : [],
+        rating: Number(p.rating) || 4.6,
+        featured: Boolean(p.featured),
+        arrivalDateKey: String(p.arrivalDateKey || ''),
+        updatedAt: String(p.updatedAt || new Date().toISOString())
+      };
+    });
 }
 
 export async function upsertFirestoreOrder(order) {
