@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Script from 'next/script';
 import Link from 'next/link';
 
@@ -10,6 +10,17 @@ export default function PayPage() {
   const [amount, setAmount] = useState('10');
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const qAmt = params.get('amount');
+    const qName = params.get('name');
+    const qPhone = params.get('phone');
+    if (qAmt && Number(qAmt) >= 1) setAmount(qAmt);
+    if (qName) setName(qName);
+    if (qPhone) setPhone(qPhone);
+  }, []);
 
   async function handlePay() {
     const amountPaise = Math.round(Number(amount) * 100);

@@ -64,7 +64,7 @@ export function ProductDetailModal({
     >
       <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-4xl w-full border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-black uppercase tracking-wider text-emerald-500">{product.category}</span>
+          <span className="text-xs font-black uppercase tracking-wider text-blue-500">{product.category}</span>
           <div className="flex items-center gap-2">
             <button
               onClick={() => onToggleWishlist?.(product.id)}
@@ -131,7 +131,7 @@ export function ProductDetailModal({
                       key={idx}
                       onClick={() => setActiveImgIdx(idx)}
                       className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                        idx === safeImgIdx ? 'border-emerald-500' : 'border-transparent opacity-60'
+                        idx === safeImgIdx ? 'border-blue-500' : 'border-transparent opacity-60'
                       }`}
                     >
                       <SafeImage src={imgUrl} alt={`${product.name} preview ${idx + 1}`} className="w-full h-full object-contain p-1" />
@@ -150,12 +150,12 @@ export function ProductDetailModal({
 
                 <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
                   <div className="flex items-baseline gap-2.5 flex-wrap">
-                    <span className="text-3xl font-black text-emerald-500">₹{price.toLocaleString('en-IN')}</span>
+                    <span className="text-3xl font-black text-blue-500">₹{price.toLocaleString('en-IN')}</span>
                     {mrp > price && (
                       <span className="text-sm text-slate-400 line-through">₹{mrp.toLocaleString('en-IN')}</span>
                     )}
                     {discountPct > 0 && (
-                      <span className="text-xs font-black text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-md">
+                      <span className="text-xs font-black text-blue-400 bg-blue-500/15 px-2 py-0.5 rounded-md">
                         Save ₹{(mrp - price).toLocaleString('en-IN')} ({discountPct}% OFF)
                       </span>
                     )}
@@ -167,7 +167,7 @@ export function ProductDetailModal({
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
                     <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
                   </span>
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold ${isOutOfStock ? 'bg-rose-500/15 text-rose-400' : 'bg-emerald-500/10 text-emerald-400'}`}>
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold ${isOutOfStock ? 'bg-rose-500/15 text-rose-400' : 'bg-blue-500/10 text-blue-400'}`}>
                     <CheckCircle2 className="w-3.5 h-3.5" /> {isOutOfStock ? 'Out of Stock' : 'In Stock · Tested'}
                   </span>
                 </div>
@@ -192,7 +192,7 @@ export function ProductDetailModal({
                 ) : (
                   <>
                     {cartQty > 0 ? (
-                      <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800 border-2 border-emerald-500 rounded-xl px-2 py-1.5">
+                      <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800 border-2 border-blue-500 rounded-xl px-2 py-1.5">
                         <button
                           onClick={() => onUpdateCartQty(product.id, -1)}
                           aria-label="Decrease quantity"
@@ -200,11 +200,11 @@ export function ProductDetailModal({
                         >
                           <Minus className="w-4 h-4" />
                         </button>
-                        <span className="font-black text-sm text-emerald-500">{cartQty} in Cart</span>
+                        <span className="font-black text-sm text-blue-500">{cartQty} in Cart</span>
                         <button
                           onClick={() => onUpdateCartQty(product.id, 1)}
                           aria-label="Increase quantity"
-                          className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-500 font-black cursor-pointer"
+                          className="p-1.5 rounded-lg bg-blue-500/15 text-blue-500 font-black cursor-pointer"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
@@ -212,7 +212,7 @@ export function ProductDetailModal({
                     ) : (
                       <button
                         onClick={() => onAddToCart(product)}
-                        className="bg-slate-200 dark:bg-slate-700 hover:bg-emerald-500/20 font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
+                        className="bg-slate-200 dark:bg-slate-700 hover:bg-blue-500/20 font-bold py-3 rounded-xl text-xs sm:text-sm cursor-pointer"
                       >
                         + Add to Cart
                       </button>
@@ -220,7 +220,7 @@ export function ProductDetailModal({
 
                     <button
                       onClick={() => { onClose(); onBuyNow(product); }}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
+                      className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm shadow cursor-pointer"
                     >
                       Buy Now →
                     </button>
@@ -240,12 +240,12 @@ export function ProductDetailModal({
                     <button
                       key={sim.id}
                       onClick={() => { setActiveImgIdx(0); onSelectProduct(sim); }}
-                      className="text-left p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition cursor-pointer"
+                      className="text-left p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-blue-500 transition cursor-pointer"
                     >
                       <SafeImage src={sim.image} alt={sim.name} className="w-full h-24 object-contain rounded-xl mb-2 bg-white" />
                       <p className="text-xs font-bold line-clamp-2">{getProductName(sim)}</p>
                       <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-xs font-black text-emerald-500">₹{simMeta.price}</span>
+                        <span className="text-xs font-black text-blue-500">₹{simMeta.price}</span>
                         <span className="text-[10px] text-slate-400 line-through">₹{simMeta.mrp}</span>
                       </div>
                     </button>
@@ -267,7 +267,7 @@ export function CustomerAuthWalletModal({
   customerReviews = [],
   customerRedeems = [],
   wishlistProducts = [],
-  shopUpiId = '9625035483@ybl',
+  shopUpiId = '8802572514@paytm',
   onClose,
   onLogin,
   onSignup,
@@ -320,7 +320,7 @@ export function CustomerAuthWalletModal({
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
         <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="font-black text-lg flex items-center gap-2">
-            <User className="w-5 h-5 text-emerald-500" />
+            <User className="w-5 h-5 text-blue-500" />
             {customer ? `My Account — ${customer.name}` : mode === 'login' ? 'Customer Login' : 'Create Customer Account'}
           </h3>
           <button onClick={onClose} aria-label="Close account modal" className="p-1 text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
@@ -359,13 +359,13 @@ export function CustomerAuthWalletModal({
             )}
             <input type="password" required placeholder="Password / PIN" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none" />
             {authError && <p className="text-xs font-semibold text-rose-500">{authError}</p>}
-            <button type="submit" disabled={submitting} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-xs cursor-pointer">
+            <button type="submit" disabled={submitting} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl text-xs cursor-pointer">
               {submitting ? 'Please wait...' : mode === 'login' ? 'Login to Profile & Wallet' : 'Sign Up & Get Account'}
             </button>
             <button
               type="button"
               onClick={() => { setAuthError(''); setMode(mode === 'login' ? 'signup' : 'login'); }}
-              className="w-full text-xs text-emerald-500 font-bold py-1 cursor-pointer"
+              className="w-full text-xs text-blue-500 font-bold py-1 cursor-pointer"
             >
               {mode === 'login' ? 'New customer? Create an account' : 'Already have an account? Login'}
             </button>
@@ -374,16 +374,16 @@ export function CustomerAuthWalletModal({
           <div className="space-y-4">
             {/* 4 Customer Profile Tabs */}
             <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl text-[11px] font-bold">
-              <button onClick={() => setProfileTab('profile')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'profile' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+              <button onClick={() => setProfileTab('profile')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'profile' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
                 👤 Profile
               </button>
-              <button onClick={() => setProfileTab('orders')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'orders' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+              <button onClick={() => setProfileTab('orders')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'orders' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
                 📦 Orders ({customerOrders.length})
               </button>
-              <button onClick={() => setProfileTab('wishlist')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wishlist' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+              <button onClick={() => setProfileTab('wishlist')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wishlist' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
                 ❤️ Saved ({wishlistProducts.length})
               </button>
-              <button onClick={() => setProfileTab('wallet')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wallet' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+              <button onClick={() => setProfileTab('wallet')} className={`py-2 rounded-xl cursor-pointer ${profileTab === 'wallet' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
                 💰 ₹{customer.walletBalance || 0}
               </button>
             </div>
@@ -407,7 +407,7 @@ export function CustomerAuthWalletModal({
                   <label className="text-[10px] text-slate-400 uppercase font-bold">Saved Delivery Address</label>
                   <textarea rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="House No, Street, Area, City..." className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
                 </div>
-                <button onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
+                <button onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
                   Save Profile Changes
                 </button>
               </div>
@@ -423,15 +423,15 @@ export function CustomerAuthWalletModal({
                   return (
                     <div key={ord.id || ord.orderNo} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
                       <div className="flex justify-between items-center">
-                        <span className="font-black text-emerald-500">{ord.orderNo}</span>
+                        <span className="font-black text-blue-500">{ord.orderNo}</span>
                         <span className="font-black text-sm">₹{ord.total}</span>
                       </div>
                       <p className="text-slate-400 text-[11px]">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
                       <div className="grid grid-cols-4 gap-1 pt-1">
                         {orderSteps.map((st, idx) => (
                           <div key={st} className="text-center">
-                            <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`} />
-                            <span className={`text-[9px] font-bold ${idx <= stepIdx ? 'text-emerald-400' : 'text-slate-500'}`}>{st}</span>
+                            <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'}`} />
+                            <span className={`text-[9px] font-bold ${idx <= stepIdx ? 'text-blue-400' : 'text-slate-500'}`}>{st}</span>
                           </div>
                         ))}
                       </div>
@@ -452,7 +452,7 @@ export function CustomerAuthWalletModal({
                       <SafeImage src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-contain bg-white" />
                       <div>
                         <p className="font-bold line-clamp-1">{p.name}</p>
-                        <p className="text-emerald-500 font-black">₹{p.displayPrice}</p>
+                        <p className="text-blue-500 font-black">₹{p.displayPrice}</p>
                       </div>
                     </div>
                     <button onClick={() => onToggleWishlist(p.id)} aria-label="Remove from wishlist" className="text-rose-500 font-bold px-2 py-1 cursor-pointer">✕</button>
@@ -464,12 +464,12 @@ export function CustomerAuthWalletModal({
             {/* TAB 4: WALLET (ADD MONEY + ₹50 REVIEW + REDEEM + REQUEST STATUS) */}
             {profileTab === 'wallet' && (
               <div className="space-y-3.5">
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex justify-between items-center">
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-700 to-sky-800 text-white flex justify-between items-center">
                   <div>
-                    <p className="text-xs text-emerald-100">Available Wallet Balance</p>
+                    <p className="text-xs text-blue-100">Available Wallet Balance</p>
                     <p className="text-3xl font-black mt-0.5">₹{customer.walletBalance || 0}</p>
                   </div>
-                  <Gift className="w-10 h-10 text-emerald-200 opacity-80" />
+                  <Gift className="w-10 h-10 text-blue-200 opacity-80" />
                 </div>
 
                 {/* ADD MONEY TO WALLET (WITH ADMIN APPROVAL) */}
@@ -517,7 +517,7 @@ export function CustomerAuthWalletModal({
                   </a>
                   <div className="flex gap-2">
                     <input type="text" placeholder="Your Google Reviewer Name" value={reviewerName} onChange={(e) => setReviewerName(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-700 outline-none" />
-                    <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl cursor-pointer">
+                    <button onClick={() => onSubmitGoogleReview(reviewerName)} className="bg-blue-600 text-white font-bold px-3 py-2 rounded-xl cursor-pointer">
                       Submit
                     </button>
                   </div>
@@ -543,19 +543,19 @@ export function CustomerAuthWalletModal({
                     {customerTopups.map((t) => (
                       <div key={`t-${t.id}`} className="flex justify-between items-center">
                         <span>Add ₹{t.amount} (UTR: {t.utr})</span>
-                        <span className={`font-black ${t.status === 'APPROVED' ? 'text-emerald-400' : t.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{t.status}</span>
+                        <span className={`font-black ${t.status === 'APPROVED' ? 'text-blue-400' : t.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{t.status}</span>
                       </div>
                     ))}
                     {customerReviews.map((rv) => (
                       <div key={`r-${rv.id}`} className="flex justify-between items-center">
                         <span>Google Review ({rv.reviewerName}) +₹{rv.rewardAmount || 50}</span>
-                        <span className={`font-black ${rv.status === 'APPROVED' ? 'text-emerald-400' : rv.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{rv.status}</span>
+                        <span className={`font-black ${rv.status === 'APPROVED' ? 'text-blue-400' : rv.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{rv.status}</span>
                       </div>
                     ))}
                     {customerRedeems.map((rd) => (
                       <div key={`d-${rd.id}`} className="flex justify-between items-center">
                         <span>Redeem ₹{rd.amount} → {rd.upiId}</span>
-                        <span className={`font-black ${rd.status === 'PAID' ? 'text-emerald-400' : rd.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{rd.status}</span>
+                        <span className={`font-black ${rd.status === 'PAID' ? 'text-blue-400' : rd.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-400'}`}>{rd.status}</span>
                       </div>
                     ))}
                   </div>

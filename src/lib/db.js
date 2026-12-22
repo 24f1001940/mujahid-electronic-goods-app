@@ -127,14 +127,14 @@ db.version(5).stores({
 
 export const SHOP_CONFIG = {
   name: 'MUJAHID ELECTRONIC GOODS',
-  brand: 'Dawat دعوت',
-  tagline: 'Made In India',
-  address: 'Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, Delhi-13',
-  phones: ['+91 9625035483', '+91 8802572514', '+91 8595431454'],
-  primaryWhatsApp: '919625035483',
+  brand: 'Original Electronics & Audio Systems',
+  tagline: 'New Delhi',
+  address: 'Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013',
+  phones: ['+91 8802572514', '+91 8595431454'],
+  primaryWhatsApp: '918802572514',
   defaultTestCustomer: {
     name: 'Test Customer',
-    phone: '9625035483',
+    phone: '8802572514',
     email: 'pluakalu@gmail.com'
   }
 };

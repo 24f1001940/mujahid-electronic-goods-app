@@ -6,8 +6,8 @@ import { SHOP_CONFIG } from './db';
 export function generateInvoicePDF(inv) {
   const doc = new jsPDF();
 
-  // Header Banner
-  doc.setFillColor(5, 150, 105);
+  // Header Banner (Dark Navy)
+  doc.setFillColor(15, 23, 42);
   doc.rect(0, 0, 210, 38, 'F');
 
   doc.setTextColor(255, 255, 255);
@@ -17,7 +17,7 @@ export function generateInvoicePDF(inv) {
 
   doc.setFontSize(11);
   doc.setFont('helvetica', 'normal');
-  doc.text('DAWAT (Made In India) - Original Electronics & Audio Systems', 105, 20, { align: 'center' });
+  doc.text('Original Electronics, Audio Systems & Smart Accessories', 105, 20, { align: 'center' });
   doc.setFontSize(9.5);
   doc.text(SHOP_CONFIG.address, 105, 27, { align: 'center' });
   doc.text(`Mob: ${SHOP_CONFIG.phones.join('  |  ')}`, 105, 33, { align: 'center' });
@@ -50,7 +50,7 @@ export function generateInvoicePDF(inv) {
     head: [['#', 'Product & Warranty', 'Qty', 'Fixed Rate', 'Bargain Rate', 'Total']],
     body: tableRows,
     theme: 'grid',
-    headStyles: { fillColor: [5, 150, 105], textColor: 255 }
+    headStyles: { fillColor: [37, 99, 235], textColor: 255 }
   });
 
   const finalY = doc.lastAutoTable.finalY + 10;
@@ -63,7 +63,7 @@ export function generateInvoicePDF(inv) {
     doc.text(`Extra Bargain Discount: -Rs. ${inv.extraDiscount}`, 130, finalY + 6);
   }
   doc.setFontSize(13);
-  doc.setTextColor(5, 150, 105);
+  doc.setTextColor(37, 99, 235);
   doc.text(`FINAL PAYABLE: Rs. ${inv.finalPayable}`, 130, finalY + 14);
 
   doc.setFontSize(10.5);
@@ -74,7 +74,7 @@ export function generateInvoicePDF(inv) {
     doc.setTextColor(220, 38, 38);
     doc.text(`BALANCE UDHAAR (DUE): Rs. ${inv.udhaarAmount}`, 130, finalY + 28);
   } else {
-    doc.setTextColor(5, 150, 105);
+    doc.setTextColor(37, 99, 235);
     doc.text(`STATUS: FULL PAID (Rs. 0 Due)`, 130, finalY + 28);
   }
 

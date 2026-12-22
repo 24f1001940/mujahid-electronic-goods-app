@@ -92,10 +92,10 @@ export async function POST(request) {
 
     const htmlContent = `
       <div style="font-family:sans-serif;max-width:600px;margin:auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
-        <div style="background:#059669;color:white;padding:20px;text-align:center;">
-          <h2 style="margin:0;">MUJAHID ELECTRONIC GOODS (Dawat دعوت)</h2>
-          <p style="margin:4px 0 0;font-size:13px;">Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, Delhi-13</p>
-          <p style="margin:4px 0 0;font-size:12px;">📞 +91 9625035483 | +91 8802572514 | +91 8595431454</p>
+        <div style="background:#0f172a;color:white;padding:20px;text-align:center;border-bottom:3px solid #2563eb;">
+          <h2 style="margin:0;">MUJAHID ELECTRONIC GOODS</h2>
+          <p style="margin:4px 0 0;font-size:13px;">Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013</p>
+          <p style="margin:4px 0 0;font-size:12px;">📞 +91 8802572514 | +91 8595431454</p>
         </div>
         <div style="padding:20px;">
           <p><strong>Bill No:</strong> ${escapeHtml(invoice.invoiceNo)} &nbsp;|&nbsp; <strong>Date:</strong> ${escapeHtml(invoice.createdAt)}</p>
@@ -112,7 +112,7 @@ export async function POST(request) {
             <tbody>${itemsRows}</tbody>
           </table>
           <div style="margin-top:15px;text-align:right;font-size:14px;">
-            <p style="margin:4px 0;">Final Bill Amount: <strong style="font-size:18px;color:#059669;">₹${invoice.finalPayable}</strong></p>
+            <p style="margin:4px 0;">Final Bill Amount: <strong style="font-size:18px;color:#2563eb;">₹${invoice.finalPayable}</strong></p>
             <p style="margin:4px 0;">Paid Now (${invoice.paymentMode}): <strong>₹${invoice.paidAmount}</strong></p>
             <p style="margin:4px 0;color:${invoice.udhaarAmount > 0 ? '#dc2626' : '#64748b'};">
               Balance Udhaar / Due: <strong>₹${invoice.udhaarAmount}</strong>
@@ -127,7 +127,7 @@ export async function POST(request) {
       from: `"Mujahid Electronic Goods" <${user}>`,
       to: invoice.customerEmail,
       cc: user,
-      subject: `Cash Memo ${invoice.invoiceNo} - Mujahid Electronic Goods (Dawat Mic)`,
+      subject: `Cash Memo ${invoice.invoiceNo} - Mujahid Electronic Goods`,
       html: htmlContent
     });
 

@@ -8,7 +8,7 @@ import {
   Trash2, Upload, Wrench, Package, QrCode, Layers, MapPin,
   BookOpen, TrendingUp, Database, History, Store, Info, Compass,
   Wallet, Cloud, Smartphone, ShoppingBag, X, LayoutDashboard,
-  Tag, Star, User, Heart, Plus, Minus, ArrowRight, ArrowLeft, AlertTriangle, RefreshCw
+  Tag, Star, User, Heart, Plus, Minus, ArrowRight, ArrowLeft, AlertTriangle, RefreshCw, CreditCard
 } from 'lucide-react';
 import {
   db,
@@ -1210,7 +1210,7 @@ export default function MujahidElectronicApp() {
 
   const activeQr = qrs.find(q => Number(q.id) === Number(selectedQrId)) || qrs[0] || {
     name: 'Mujahid Electronic Goods',
-    upiId: '9625035483@ybl',
+    upiId: '8802572514@paytm',
     customQrImage: ''
   };
 
@@ -1850,19 +1850,19 @@ export default function MujahidElectronicApp() {
             className="brand-lockup flex items-center gap-3 cursor-pointer min-w-0 max-w-full"
           >
             <Image
-              src="/favicon.ico"
-              alt={`${SHOP_CONFIG.name} icon`}
+              src="/shop-logo.jpg"
+              alt={`${SHOP_CONFIG.name} logo`}
               width={44}
               height={44}
               unoptimized
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-emerald-500/30 shadow-md shrink-0 object-cover"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border border-blue-500/40 bg-white p-0.5 shadow-md shrink-0 object-contain"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <h1 className="font-black text-sm sm:text-xl tracking-tight text-slate-900 dark:text-white truncate">
                   {SHOP_CONFIG.name}
                 </h1>
-                <span className="hidden md:inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="hidden md:inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                   {SHOP_CONFIG.tagline}
                 </span>
               </div>
@@ -1870,9 +1870,9 @@ export default function MujahidElectronicApp() {
                 href="https://www.google.com/maps/search/?api=1&query=Kanhaiya+Market+Hazrat+Nizamuddin+Delhi+110013"
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 hover:text-emerald-500 transition min-w-0"
+                className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 hover:text-blue-500 transition min-w-0"
               >
-                <MapPin className="w-3 h-3 text-emerald-500 shrink-0" />
+                <MapPin className="w-3 h-3 text-blue-500 shrink-0" />
                 <span className="truncate">{SHOP_CONFIG.address}</span>
               </a>
             </div>
@@ -1883,7 +1883,7 @@ export default function MujahidElectronicApp() {
               <button
                 onClick={() => setPublicSection('store')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  publicSection === 'store' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
+                  publicSection === 'store' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 <Store className="w-3.5 h-3.5" /> Catalog
@@ -1891,7 +1891,7 @@ export default function MujahidElectronicApp() {
               <button
                 onClick={() => setPublicSection('track')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  publicSection === 'track' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
+                  publicSection === 'track' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 <Wrench className="w-3.5 h-3.5" /> Track Order / Repair
@@ -1899,11 +1899,17 @@ export default function MujahidElectronicApp() {
               <button
                 onClick={() => setPublicSection('about')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  publicSection === 'about' ? 'bg-emerald-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
+                  publicSection === 'about' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 <Info className="w-3.5 h-3.5" /> About Shop
               </button>
+              <a
+                href="/pay"
+                className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow"
+              >
+                <CreditCard className="w-3.5 h-3.5" /> Pay Online
+              </a>
             </nav>
           )}
 
@@ -1920,7 +1926,7 @@ export default function MujahidElectronicApp() {
 
             <button
               onClick={handleInstallApp}
-              className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold px-2.5 py-1.5 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-1 cursor-pointer"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Install</span>
@@ -1962,7 +1968,7 @@ export default function MujahidElectronicApp() {
             ) : (
               <button
                 onClick={() => setShowLoginModal(true)}
-                className="text-xs font-bold px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow cursor-pointer"
+                className="text-xs font-bold px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" /> Admin
               </button>
@@ -1989,7 +1995,7 @@ export default function MujahidElectronicApp() {
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Search products ('ahu', 'thr', 'tar', 'shv', 'daw')..."
-                        className="w-full pl-10 pr-14 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 outline-none text-sm"
+                        className="w-full pl-10 pr-14 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-blue-500 outline-none text-sm"
                       />
                       {searchQuery && (
                         <button onClick={() => setSearchQuery('')} className="absolute right-3 top-2.5 text-xs text-slate-400">Clear</button>
@@ -1998,7 +2004,7 @@ export default function MujahidElectronicApp() {
                     <button
                       onClick={handleVoiceSearch}
                       className={`px-3.5 py-2.5 rounded-xl font-bold text-white text-xs flex items-center gap-1.5 cursor-pointer ${
-                        isListening ? 'bg-red-600 animate-pulse' : 'bg-emerald-600 hover:bg-emerald-700'
+                        isListening ? 'bg-red-600 animate-pulse' : 'bg-blue-600 hover:bg-blue-700'
                       }`}
                     >
                       <Mic className="w-4 h-4" /> {isListening ? 'Listening...' : 'Speak'}
@@ -2033,7 +2039,7 @@ export default function MujahidElectronicApp() {
                         onClick={() => setSelectedCategory(cat)}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                           selectedCategory === cat
-                            ? 'bg-emerald-600 text-white shadow'
+                            ? 'bg-blue-600 text-white shadow'
                             : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                         }`}
                       >
@@ -2044,12 +2050,12 @@ export default function MujahidElectronicApp() {
                 </div>
 
                 {/* Google Maps ₹50 Wallet Promo Banner */}
-                <div className="rounded-2xl bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 p-4 sm:p-5 text-white shadow-lg flex flex-wrap items-center justify-between gap-3 border border-emerald-500/20">
+                <div className="rounded-2xl bg-gradient-to-r from-blue-800 via-sky-800 to-slate-900 p-4 sm:p-5 text-white shadow-lg flex flex-wrap items-center justify-between gap-3 border border-blue-500/20">
                   <div className="flex items-center gap-3">
                     <Star className="w-7 h-7 text-amber-400 fill-amber-400 shrink-0" />
                     <div>
                       <p className="font-black text-sm sm:text-base">Get ₹50 Cashback in Your Shop Wallet!</p>
-                      <p className="text-xs text-emerald-100">Review Mujahid Electronic Goods on Google Maps, verify in your profile & use ₹50 in Cart or Redeem via UPI.</p>
+                      <p className="text-xs text-blue-100">Review Mujahid Electronic Goods on Google Maps, verify in your profile & use ₹50 in Cart or Redeem via UPI.</p>
                     </div>
                   </div>
                   <button
@@ -2068,7 +2074,7 @@ export default function MujahidElectronicApp() {
                     ))
                   ) : filteredProducts.length === 0 ? (
                     <div className="catalog-empty col-span-full">
-                      <Package className="h-6 w-6 text-emerald-500 mb-2" />
+                      <Package className="h-6 w-6 text-blue-500 mb-2" />
                       <h3>No matching products found</h3>
                       <button
                         onClick={() => { setSearchQuery(''); setSelectedCategory('ALL'); setPriceFilter('ALL'); }}
@@ -2085,7 +2091,7 @@ export default function MujahidElectronicApp() {
                     return (
                       <div
                         key={prod.id}
-                        className="catalog-card group bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden shadow-sm hover:shadow-xl hover:border-emerald-500/60 transition flex flex-col justify-between"
+                        className="catalog-card group bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 overflow-hidden shadow-sm hover:shadow-xl hover:border-blue-500/60 transition flex flex-col justify-between"
                       >
                         <div className="relative">
                           <button
@@ -2112,12 +2118,12 @@ export default function MujahidElectronicApp() {
                                   Out of Stock
                                 </span>
                               )}
-                              <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950/90 text-emerald-300">
+                              <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-950/90 text-blue-300">
                                 🛡️ {prod.warranty || 'Standard'}
                               </span>
                             </div>
                             <div className="p-4">
-                              <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-500">{prod.category}</span>
+                              <span className="text-[10px] uppercase tracking-wider font-bold text-blue-500">{prod.category}</span>
                               <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white mt-0.5 line-clamp-2">{getProductName(prod)}</h3>
                               <p className="text-[11px] text-cyan-500 mt-1 font-semibold">Tap for more photos & details →</p>
                             </div>
@@ -2127,11 +2133,11 @@ export default function MujahidElectronicApp() {
                         <div className="catalog-card-footer px-4 pb-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex flex-wrap items-end justify-between gap-2">
                           <div>
                             <div className="flex items-baseline gap-1.5">
-                              <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">₹{price}</span>
+                              <span className="text-xl font-black text-blue-600 dark:text-blue-400">₹{price}</span>
                               <span className="text-xs text-slate-400 line-through">₹{mrp}</span>
                             </div>
                             {discountPct > 0 && (
-                              <span className="text-[10px] font-bold text-emerald-500">{discountPct}% off · Save ₹{mrp - price}</span>
+                              <span className="text-[10px] font-bold text-blue-500">{discountPct}% off · Save ₹{mrp - price}</span>
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 ml-auto">
@@ -2142,22 +2148,22 @@ export default function MujahidElectronicApp() {
                             ) : (
                               <>
                                 {inCartItem ? (
-                                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-emerald-500 rounded-xl px-1.5 py-1">
+                                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border border-blue-500 rounded-xl px-1.5 py-1">
                                     <button onClick={() => updatePublicCartQty(prod.id, -1)} aria-label="Decrease quantity" className="p-1 text-red-500 cursor-pointer"><Minus className="w-3 h-3" /></button>
-                                    <span className="text-xs font-black px-1 text-emerald-500">{inCartItem.qty}</span>
-                                    <button onClick={() => updatePublicCartQty(prod.id, 1)} aria-label="Increase quantity" className="p-1 text-emerald-500 cursor-pointer"><Plus className="w-3 h-3" /></button>
+                                    <span className="text-xs font-black px-1 text-blue-500">{inCartItem.qty}</span>
+                                    <button onClick={() => updatePublicCartQty(prod.id, 1)} aria-label="Increase quantity" className="p-1 text-blue-500 cursor-pointer"><Plus className="w-3 h-3" /></button>
                                   </div>
                                 ) : (
                                   <button
                                     onClick={() => addToPublicCart(prod)}
-                                    className="bg-slate-100 dark:bg-slate-700 hover:bg-emerald-500/20 text-xs font-bold px-2.5 py-2 rounded-xl cursor-pointer"
+                                    className="bg-slate-100 dark:bg-slate-700 hover:bg-blue-500/20 text-xs font-bold px-2.5 py-2 rounded-xl cursor-pointer"
                                   >
                                     + Cart
                                   </button>
                                 )}
                                 <button
                                   onClick={() => handlePublicBuyNow(prod)}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow cursor-pointer"
+                                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-2 rounded-xl shadow cursor-pointer"
                                 >
                                   Buy Now
                                 </button>
@@ -2190,7 +2196,7 @@ export default function MujahidElectronicApp() {
                   <button
                     type="submit"
                     disabled={trackLoading}
-                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-5 py-3 rounded-2xl text-xs cursor-pointer"
+                    className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold px-5 py-3 rounded-2xl text-xs cursor-pointer"
                   >
                     {trackLoading ? 'Checking Cloud...' : 'Track Now'}
                   </button>
@@ -2225,15 +2231,15 @@ export default function MujahidElectronicApp() {
                             return (
                               <div key={ord.id || ord.orderNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
                                 <div className="flex justify-between items-center">
-                                  <span className="font-black text-emerald-500 text-sm">{ord.orderNo}</span>
+                                  <span className="font-black text-blue-500 text-sm">{ord.orderNo}</span>
                                   <span className="font-black">₹{ord.total}</span>
                                 </div>
                                 <p className="text-slate-400">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
                                 <div className="grid grid-cols-4 gap-1.5 pt-1">
                                   {orderSteps.map((st, idx) => (
                                     <div key={st} className="text-center">
-                                      <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                                      <span className={`text-[10px] font-bold ${idx <= stepIdx ? 'text-emerald-400' : 'text-slate-500'}`}>{st}</span>
+                                      <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
+                                      <span className={`text-[10px] font-bold ${idx <= stepIdx ? 'text-blue-400' : 'text-slate-500'}`}>{st}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -2245,14 +2251,14 @@ export default function MujahidElectronicApp() {
 
                       {matchedRepairs.length > 0 && (
                         <>
-                          <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Repair Tickets</h3>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-blue-500">Repair Tickets</h3>
                           {matchedRepairs.map((r) => (
                             <div key={r.id || r.tokenNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                               <div>
-                                <span className="font-black text-emerald-500">{r.tokenNo}</span> — <b>{r.customerName}</b>
+                                <span className="font-black text-blue-500">{r.tokenNo}</span> — <b>{r.customerName}</b>
                                 <p className="text-slate-400">{r.itemName}</p>
                               </div>
-                              <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">{r.status}</span>
+                              <span className="px-3 py-1 rounded-full bg-blue-500/20 text-blue-400 font-bold">{r.status}</span>
                             </div>
                           ))}
                         </>
@@ -2260,13 +2266,13 @@ export default function MujahidElectronicApp() {
 
                       {matchedInvoices.length > 0 && (
                         <>
-                          <h3 className="text-xs font-black uppercase tracking-wider text-emerald-500">Purchase Bills</h3>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-blue-500">Purchase Bills</h3>
                           {matchedInvoices.map((inv) => (
                             <div key={inv.id || inv.invoiceNo} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                               <div>
-                                <span className="font-black text-emerald-500">{inv.invoiceNo}</span> — {inv.createdAt}
+                                <span className="font-black text-blue-500">{inv.invoiceNo}</span> — {inv.createdAt}
                               </div>
-                              <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold cursor-pointer">
+                              <button onClick={() => generateInvoicePDF(inv)} className="bg-blue-600 text-white px-3 py-1.5 rounded-xl font-bold cursor-pointer">
                                 📥 PDF
                               </button>
                             </div>
@@ -2283,20 +2289,20 @@ export default function MujahidElectronicApp() {
             {publicSection === 'about' && (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 animate-fade-in">
                 <div className="store-panel md:col-span-7 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-4">
-                  <h2 className="text-2xl font-black">{SHOP_CONFIG.name} ({SHOP_CONFIG.brand})</h2>
+                  <h2 className="text-2xl font-black">{SHOP_CONFIG.name}</h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Trusted electronics & audio equipment store at {SHOP_CONFIG.address}. Specialized in Dawat Mic complete sets, Ahuja amplifiers, vocal mics, cables, Ajanta clocks, Milton flasks & repairs.
+                    Trusted electronics & audio equipment store at {SHOP_CONFIG.address}. Specialized in Ahuja amplifiers, PA systems, wireless mics, trimmers, watches, Ajanta clocks & original accessories.
                   </p>
                 </div>
                 <div className="store-panel md:col-span-5 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-3 text-xs sm:text-sm">
-                  <h3 className="text-lg font-black flex items-center gap-2"><Compass className="w-5 h-5 text-emerald-500" /> Visit Us</h3>
+                  <h3 className="text-lg font-black flex items-center gap-2"><Compass className="w-5 h-5 text-blue-500" /> Visit Us</h3>
                   <p><b>Address:</b> {SHOP_CONFIG.address}</p>
                   <p><b>Phones:</b> {SHOP_CONFIG.phones.join(' , ')}</p>
                   <a
                     href="https://www.google.com/maps/search/?api=1&query=Kanhaiya+Market+Hazrat+Nizamuddin+Delhi+110013"
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full bg-emerald-600 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 mt-3"
+                    className="w-full bg-blue-600 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 mt-3"
                   >
                     <MapPin className="w-4 h-4" /> Open in Google Maps
                   </a>
@@ -2318,7 +2324,7 @@ export default function MujahidElectronicApp() {
                   <p className="admin-nav-subtitle text-xs text-slate-400 mt-0.5">Mujahid Electronic Goods</p>
                   <span className={`inline-flex items-center gap-1.5 mt-1.5 text-[11px] font-bold ${
                     syncStatusInfo.state === 'synced'
-                      ? 'text-emerald-400'
+                      ? 'text-blue-400'
                       : syncStatusInfo.state === 'error'
                       ? 'text-rose-400'
                       : syncStatusInfo.state === 'offline'
@@ -2420,7 +2426,7 @@ export default function MujahidElectronicApp() {
                   <button
                     onClick={handleRepairCloudSchema}
                     disabled={repairingSchema}
-                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer shrink-0"
+                    className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer shrink-0"
                   >
                     {repairingSchema ? 'Creating Tables...' : '⚡ Create Missing Cloud Tables'}
                   </button>
@@ -2443,7 +2449,7 @@ export default function MujahidElectronicApp() {
                       <button onClick={() => setSearchQuery('')} className="absolute right-3 top-2.5 text-xs text-slate-400">✕</button>
                     )}
                   </div>
-                  <button onClick={handleVoiceSearch} className="px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
+                  <button onClick={handleVoiceSearch} className="px-3.5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
                     <Mic className="w-4 h-4" /> Speak
                   </button>
                 </div>
@@ -2494,7 +2500,7 @@ export default function MujahidElectronicApp() {
                             <div className="min-w-0">
                               <h4 className="font-bold text-xs sm:text-sm truncate">{getProductName(prod)}</h4>
                               <p className="text-[11px] text-slate-400">
-                                Stock: <b className={outOfStock ? 'text-rose-500' : 'text-emerald-500'}>{prod.stock}</b>
+                                Stock: <b className={outOfStock ? 'text-rose-500' : 'text-blue-500'}>{prod.stock}</b>
                               </p>
                               {showSecretCost && <p className="text-[10px] text-amber-500 font-bold">Cost: ₹{prod.costPrice} | Min: ₹{prod.minPrice}</p>}
                             </div>
@@ -2504,7 +2510,7 @@ export default function MujahidElectronicApp() {
                             <button
                               disabled={outOfStock}
                               onClick={() => addToCart(prod)}
-                              className="bg-emerald-600 disabled:bg-slate-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg mt-1 cursor-pointer disabled:cursor-not-allowed"
+                              className="bg-blue-600 disabled:bg-slate-600 text-white text-xs font-bold px-2.5 py-1 rounded-lg mt-1 cursor-pointer disabled:cursor-not-allowed"
                             >
                               {outOfStock ? 'Empty' : '+ Bill'}
                             </button>
@@ -2556,7 +2562,7 @@ export default function MujahidElectronicApp() {
                                   </div>
                                   <div className="flex items-center gap-1">
                                     <span className="text-slate-400">Rate ₹:</span>
-                                    <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className={`w-20 px-1.5 py-1 rounded bg-white dark:bg-slate-800 border font-bold ${belowMin ? 'border-amber-500 text-amber-400' : 'border-emerald-500 text-emerald-400'}`} />
+                                    <input type="number" value={item.negotiatedPrice} onChange={(e) => updateCartItem(item.id, 'negotiatedPrice', e.target.value)} className={`w-20 px-1.5 py-1 rounded bg-white dark:bg-slate-800 border font-bold ${belowMin ? 'border-amber-500 text-amber-400' : 'border-blue-500 text-blue-400'}`} />
                                   </div>
                                   <span className="font-black">₹{item.qty * item.negotiatedPrice}</span>
                                 </div>
@@ -2573,7 +2579,7 @@ export default function MujahidElectronicApp() {
                           <input type="number" min="0" value={extraDiscount} onChange={(e) => setExtraDiscount(e.target.value)} className="w-24 px-2 py-1 text-right rounded bg-slate-700 font-bold" />
                         </div>
 
-                        <div className="flex justify-between text-lg font-black text-emerald-400">
+                        <div className="flex justify-between text-lg font-black text-blue-400">
                           <span>FINAL BILL:</span>
                           <span>₹{finalPayable}</span>
                         </div>
@@ -2582,7 +2588,7 @@ export default function MujahidElectronicApp() {
                           type="button"
                           disabled={cart.length === 0}
                           onClick={() => setPosStep('PAYMENT')}
-                          className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow cursor-pointer"
+                          className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow cursor-pointer"
                         >
                           Proceed to Payment <ArrowRight className="w-4 h-4" />
                         </button>
@@ -2605,7 +2611,7 @@ export default function MujahidElectronicApp() {
                             <p className="font-bold">{custName || 'Walk-in Customer'}</p>
                             <p className="text-slate-400">{cart.length} item(s) · {custPhone || 'No Phone'} · {custEmail || 'No Email'}</p>
                           </div>
-                          <span className="text-lg font-black text-emerald-400">₹{finalPayable}</span>
+                          <span className="text-lg font-black text-blue-400">₹{finalPayable}</span>
                         </div>
 
                         {/* Payment Method Selector */}
@@ -2631,7 +2637,7 @@ export default function MujahidElectronicApp() {
                           <div>
                             <label className="text-[10px] text-slate-400 block mb-1">Paid Now (₹)</label>
                             {paymentMode === 'SPLIT' ? (
-                              <div className="px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-black text-emerald-400">₹{paidAmount}</div>
+                              <div className="px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-black text-blue-400">₹{paidAmount}</div>
                             ) : (
                               <input
                                 type="number"
@@ -2639,7 +2645,7 @@ export default function MujahidElectronicApp() {
                                 placeholder={String(finalPayable)}
                                 value={paymentMode === 'UDHAAR' ? '0' : paidAmountInput}
                                 onChange={(e) => setPaidAmountInput(e.target.value)}
-                                className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold text-emerald-400 disabled:opacity-60"
+                                className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold text-blue-400 disabled:opacity-60"
                               />
                             )}
                           </div>
@@ -2676,7 +2682,7 @@ export default function MujahidElectronicApp() {
                             <div className="flex items-center justify-between bg-white dark:bg-slate-800 p-2 rounded-lg">
                               <div className="text-xs">
                                 <p className="font-bold">{activeQr.name}</p>
-                                <p className="text-emerald-500 text-[11px]">{activeQr.upiId}</p>
+                                <p className="text-blue-500 text-[11px]">{activeQr.upiId}</p>
                               </div>
                               <Image src={posDynamicQrUrl} alt="UPI QR" width={64} height={64} unoptimized className="w-16 h-16 rounded bg-white p-1 border" />
                             </div>
@@ -2686,7 +2692,7 @@ export default function MujahidElectronicApp() {
                         {/* Smart Constraint-Based Action Buttons */}
                         <div className="grid grid-cols-2 gap-2 pt-1">
                           {hasValidPosPhone && (
-                            <button onClick={handleSaveAndWhatsApp} className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            <button onClick={handleSaveAndWhatsApp} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                               💬 WhatsApp Bill
                             </button>
                           )}
@@ -2731,12 +2737,12 @@ export default function MujahidElectronicApp() {
                     ) : walletTopups.map((req) => (
                       <div key={req.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div>
-                          <p className="font-bold">{req.customerName} ({req.customerPhone}) — <b className="text-emerald-400">₹{req.amount}</b></p>
+                          <p className="font-bold">{req.customerName} ({req.customerPhone}) — <b className="text-blue-400">₹{req.amount}</b></p>
                           <p className="text-slate-400">UPI UTR: <b className="text-cyan-400">{req.utr}</b> | Status: <b>{req.status}</b></p>
                         </div>
                         {req.status === 'PENDING' && (
                           <div className="flex gap-2">
-                            <button onClick={() => handleApproveWalletTopup(req, true)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Approve & Credit ₹{req.amount}</button>
+                            <button onClick={() => handleApproveWalletTopup(req, true)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Approve & Credit ₹{req.amount}</button>
                             <button onClick={() => handleApproveWalletTopup(req, false)} className="bg-red-500/20 text-red-400 px-3 py-1.5 rounded-lg font-bold cursor-pointer">✕ Reject</button>
                           </div>
                         )}
@@ -2746,7 +2752,7 @@ export default function MujahidElectronicApp() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     <form onSubmit={handleAddCoupon} className="lg:col-span-5 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
-                      <h3 className="font-black text-base flex items-center gap-2"><Tag className="w-4 h-4 text-emerald-500" /> Create Coupon Code</h3>
+                      <h3 className="font-black text-base flex items-center gap-2"><Tag className="w-4 h-4 text-blue-500" /> Create Coupon Code</h3>
                       <input type="text" placeholder="Coupon Code (e.g. EID15)" value={newCoupon.code} onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs uppercase font-bold" />
                       <div className="grid grid-cols-3 gap-2">
                         <select value={newCoupon.type} onChange={(e) => setNewCoupon({ ...newCoupon, type: e.target.value })} className="px-2 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold">
@@ -2756,7 +2762,7 @@ export default function MujahidElectronicApp() {
                         <input type="number" placeholder="Value" value={newCoupon.value} onChange={(e) => setNewCoupon({ ...newCoupon, value: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                         <input type="number" placeholder="Min Order ₹" value={newCoupon.minOrder} onChange={(e) => setNewCoupon({ ...newCoupon, minOrder: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       </div>
-                      <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Coupon</button>
+                      <button type="submit" className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Coupon</button>
                     </form>
 
                     <div className="lg:col-span-7 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
@@ -2766,7 +2772,7 @@ export default function MujahidElectronicApp() {
                       ) : coupons.map((c) => (
                         <div key={c.code} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex justify-between items-center text-xs">
                           <div>
-                            <span className="font-black text-emerald-500 text-sm">{c.code}</span>
+                            <span className="font-black text-blue-500 text-sm">{c.code}</span>
                             <p className="text-slate-400">{c.type === 'PERCENT' ? `${c.value}% OFF` : `₹${c.value} FLAT OFF`} · Min Order ₹{c.minOrder}</p>
                           </div>
                           <button onClick={async () => { await softDeleteRecord(db.coupons, c.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete coupon ${c.code}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
@@ -2787,7 +2793,7 @@ export default function MujahidElectronicApp() {
                         </div>
                         {req.status === 'PENDING' && (
                           <div className="flex gap-2">
-                            <button onClick={() => handleApproveReview(req, true)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Verify & Credit ₹50</button>
+                            <button onClick={() => handleApproveReview(req, true)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Verify & Credit ₹50</button>
                             <button onClick={() => handleApproveReview(req, false)} className="bg-red-500/20 text-red-400 px-3 py-1.5 rounded-lg font-bold cursor-pointer">✕ Reject</button>
                           </div>
                         )}
@@ -2802,12 +2808,12 @@ export default function MujahidElectronicApp() {
                     ) : redeemRequests.map((req) => (
                       <div key={req.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div>
-                          <p className="font-bold">{req.customerName} ({req.customerPhone}) — UPI: <b className="text-emerald-400">{req.upiId}</b></p>
+                          <p className="font-bold">{req.customerName} ({req.customerPhone}) — UPI: <b className="text-blue-400">{req.upiId}</b></p>
                           <p className="text-slate-400">Amount: <b>₹{req.amount}</b> | Status: <b>{req.status}</b></p>
                         </div>
                         {req.status === 'PENDING' && (
                           <div className="flex gap-2">
-                            <button onClick={() => handleApproveRedeem(req, true)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Mark Paid</button>
+                            <button onClick={() => handleApproveRedeem(req, true)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">✓ Mark Paid</button>
                             <button onClick={() => handleApproveRedeem(req, false)} className="bg-red-500/20 text-red-400 px-3 py-1.5 rounded-lg font-bold cursor-pointer">✕ Reject</button>
                           </div>
                         )}
@@ -2841,7 +2847,7 @@ export default function MujahidElectronicApp() {
                     <textarea rows={2} placeholder="Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
                     <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
-                      <input type="checkbox" checked={newProd.isLegacyStock} onChange={(e) => setNewProd({ ...newProd, isLegacyStock: e.target.checked })} className="w-4 h-4 accent-emerald-600" />
+                      <input type="checkbox" checked={newProd.isLegacyStock} onChange={(e) => setNewProd({ ...newProd, isLegacyStock: e.target.checked })} className="w-4 h-4 accent-blue-600" />
                       <span>Existing / Old Stock (Date Unknown)</span>
                     </label>
                     {!newProd.isLegacyStock && (
@@ -2852,7 +2858,7 @@ export default function MujahidElectronicApp() {
                     )}
 
                     <div className="p-3 rounded-xl border border-dashed border-slate-500 text-center">
-                      <label className="cursor-pointer flex flex-col items-center text-xs text-emerald-500 font-bold">
+                      <label className="cursor-pointer flex flex-col items-center text-xs text-blue-500 font-bold">
                         <Upload className="w-4 h-4 mb-1" />
                         <span>Upload 1–4 Product Photos (Auto-Compressed)</span>
                         <input
@@ -2878,14 +2884,14 @@ export default function MujahidElectronicApp() {
                       {newProd.images?.length > 0 && (
                         <div className="mt-2 grid grid-cols-4 gap-2" aria-label="Selected product photos">
                           {newProd.images.map((image, index) => (
-                            <div key={`${index}-${image.length}`} className="h-16 overflow-hidden rounded-lg border border-emerald-500/30 bg-white">
+                            <div key={`${index}-${image.length}`} className="h-16 overflow-hidden rounded-lg border border-blue-500/30 bg-white">
                               <SafeImage src={image} alt={`Selected product photo ${index + 1}`} className="w-full h-full object-contain" />
                             </div>
                           ))}
                         </div>
                       )}
                     </div>
-                    <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Product</button>
+                    <button type="submit" className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">+ Save Product</button>
                   </form>
 
                   <div className="lg:col-span-8 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5 max-h-[75vh] overflow-y-auto">
@@ -2898,9 +2904,9 @@ export default function MujahidElectronicApp() {
                             <SafeImage src={p.image} alt={p.name} className="w-14 h-14 rounded-xl object-contain border bg-white" />
                             <div>
                               <h4 className="font-bold text-sm">{p.name}</h4>
-                              <p className="text-[11px] text-slate-400">Arrival: <span className="text-emerald-400 font-semibold">{p.arrivalDate || 'Shop Stock'}</span></p>
+                              <p className="text-[11px] text-slate-400">Arrival: <span className="text-blue-400 font-semibold">{p.arrivalDate || 'Shop Stock'}</span></p>
                               <p className="text-xs text-slate-400">
-                                Sell: <b className="text-emerald-400">₹{price}</b> · MRP: <span className="line-through">₹{mrp}</span> ({discountPct}% off)
+                                Sell: <b className="text-blue-400">₹{price}</b> · MRP: <span className="line-through">₹{mrp}</span> ({discountPct}% off)
                               </p>
                             </div>
                           </div>
@@ -2908,10 +2914,10 @@ export default function MujahidElectronicApp() {
                             <div className="flex items-center gap-1 bg-white dark:bg-slate-800 px-2 py-1 rounded-xl border border-slate-600 text-xs">
                               <button onClick={() => handleQuickStockAdjust(p, -1)} className="px-2 font-black text-red-500 cursor-pointer">−</button>
                               <span className="font-bold">Stock: {p.stock}</span>
-                              <button onClick={() => handleQuickStockAdjust(p, 1)} className="px-2 font-black text-emerald-500 cursor-pointer">+</button>
+                              <button onClick={() => handleQuickStockAdjust(p, 1)} className="px-2 font-black text-blue-500 cursor-pointer">+</button>
                             </div>
                             <button onClick={() => setEditingProduct({ ...p })} className="bg-slate-700 text-white px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer">✏️ Edit</button>
-                            <label className="cursor-pointer bg-emerald-600/10 text-emerald-500 border border-emerald-500/30 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+                            <label className="cursor-pointer bg-blue-600/10 text-blue-500 border border-blue-500/30 px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
                               <Upload className="w-3.5 h-3.5" /> + Photos
                               <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => handleUpdateProductImage(p.id, e)} />
                             </label>
@@ -2933,7 +2939,7 @@ export default function MujahidElectronicApp() {
                   ) : orders.map((order) => (
                     <div key={order.id || order.orderNo} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between gap-3 text-xs">
                       <div className="space-y-1 max-w-xl">
-                        <p className="font-black text-emerald-500">{order.orderNo}</p>
+                        <p className="font-black text-blue-500">{order.orderNo}</p>
                         <p className="font-bold">{order.customerName} ({order.customerPhone})</p>
                         {order.address && <p className="text-slate-300">Address: {order.address}</p>}
                         {Array.isArray(order.items) && order.items.length > 0 && (
@@ -2945,7 +2951,7 @@ export default function MujahidElectronicApp() {
                           Payment: <b>{order.paymentMethod || 'UPI_ONLINE'}</b> {order.paymentUtr ? `· UTR: ${order.paymentUtr}` : ''}
                           {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
                         </p>
-                        {order.couponCode && <p className="text-emerald-400">Coupon {order.couponCode}: -₹{order.couponDiscount}</p>}
+                        {order.couponCode && <p className="text-blue-400">Coupon {order.couponCode}: -₹{order.couponDiscount}</p>}
                         {order.walletUsed > 0 && <p className="text-amber-400">Wallet Used: -₹{order.walletUsed}</p>}
                       </div>
                       <div className="text-right space-y-1.5">
@@ -2964,7 +2970,7 @@ export default function MujahidElectronicApp() {
                           <option value="READY">Ready</option>
                           <option value="DELIVERED">Delivered</option>
                         </select>
-                        <button onClick={() => handleLoadOrderIntoPos(order)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">🧾 Load into POS</button>
+                        <button onClick={() => handleLoadOrderIntoPos(order)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">🧾 Load into POS</button>
                       </div>
                     </div>
                   ))}
@@ -2994,7 +3000,7 @@ export default function MujahidElectronicApp() {
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today Sales</span><b className="text-base text-cyan-400">₹{todayTotalSales.toLocaleString('en-IN')}</b></div>
-                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Net Cash in Galla</span><b className="text-base text-emerald-400">₹{netCashInGalla.toLocaleString('en-IN')}</b></div>
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Net Cash in Galla</span><b className="text-base text-blue-400">₹{netCashInGalla.toLocaleString('en-IN')}</b></div>
                     <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today UPI</span><b className="text-base text-blue-400">₹{todayUpiCollected.toLocaleString('en-IN')}</b></div>
                     <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/40"><span className="text-slate-400 block">Today Kharcha</span><b className="text-base text-orange-400">₹{todayTotalExpenses.toLocaleString('en-IN')}</b></div>
                   </div>
@@ -3046,12 +3052,12 @@ export default function MujahidElectronicApp() {
                     return filtered.map(inv => (
                       <div key={inv.id || inv.invoiceNo} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div>
-                          <span className="font-bold text-emerald-400">{inv.invoiceNo}</span> · <b>{inv.customerName}</b> ({inv.customerPhone || 'Walk-in'}) · <b>₹{inv.finalPayable}</b>
+                          <span className="font-bold text-blue-400">{inv.invoiceNo}</span> · <b>{inv.customerName}</b> ({inv.customerPhone || 'Walk-in'}) · <b>₹{inv.finalPayable}</b>
                           <p className="text-[11px] text-slate-400">
                             {inv.createdAt} · {inv.paymentMode} {inv.udhaarAmount > 0 ? `· Due ₹${inv.udhaarAmount}` : '· Paid'}
                           </p>
                         </div>
-                        <button onClick={() => generateInvoicePDF(inv)} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">📥 PDF</button>
+                        <button onClick={() => generateInvoicePDF(inv)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg font-bold cursor-pointer">📥 PDF</button>
                       </div>
                     ));
                   })()}
@@ -3061,8 +3067,8 @@ export default function MujahidElectronicApp() {
               {adminTab === 'raw' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
                   <div className="flex flex-wrap justify-between items-center gap-2">
-                    <h3 className="font-bold text-base">Raw Materials & Dawat Kit Assembler</h3>
-                    <button onClick={handleAssembleDawatKit} className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">⚡ Assemble Kit</button>
+                    <h3 className="font-bold text-base">Accessory Parts & Bundle Builder</h3>
+                    <button onClick={handleAssembleDawatKit} className="bg-blue-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">⚡ Build Bundle</button>
                   </div>
                   <form onSubmit={handleAddRawMaterial} className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     <input placeholder="Material Name" value={newRawMaterial.name} onChange={(e) => setNewRawMaterial({ ...newRawMaterial, name: e.target.value })} className="col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
@@ -3081,8 +3087,8 @@ export default function MujahidElectronicApp() {
                       <div className="flex items-center gap-2">
                         <div className="flex items-center gap-1 bg-white dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-600">
                           <button onClick={async () => { await db.rawMaterials.update(rm.id, { stock: Math.max(0, (rm.stock || 0) - 1), updatedAt: new Date().toISOString() }); await refreshAllData(); scheduleAutoSync(); }} className="px-1.5 font-black text-red-400 cursor-pointer">−</button>
-                          <span className="font-black text-emerald-400">Stock: {rm.stock}</span>
-                          <button onClick={async () => { await db.rawMaterials.update(rm.id, { stock: (rm.stock || 0) + 1, updatedAt: new Date().toISOString() }); await refreshAllData(); scheduleAutoSync(); }} className="px-1.5 font-black text-emerald-400 cursor-pointer">+</button>
+                          <span className="font-black text-blue-400">Stock: {rm.stock}</span>
+                          <button onClick={async () => { await db.rawMaterials.update(rm.id, { stock: (rm.stock || 0) + 1, updatedAt: new Date().toISOString() }); await refreshAllData(); scheduleAutoSync(); }} className="px-1.5 font-black text-blue-400 cursor-pointer">+</button>
                         </div>
                         <button onClick={async () => { await softDeleteRecord(db.rawMaterials, rm.id); await refreshAllData(); scheduleAutoSync(); }} aria-label={`Delete ${rm.name}`} className="text-red-400 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                       </div>
@@ -3116,7 +3122,7 @@ export default function MujahidElectronicApp() {
                         }}
                       />
                     </label>
-                    <button type="submit" className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">+ Add</button>
+                    <button type="submit" className="bg-blue-600 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">+ Add</button>
                   </form>
                   {qrs.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">No custom QRs configured (using shop default).</p>
@@ -3139,7 +3145,7 @@ export default function MujahidElectronicApp() {
                     <input placeholder="Mobile" value={newRepair.customerPhone} onChange={(e) => setNewRepair({ ...newRepair, customerPhone: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input placeholder="Item & Fault" value={newRepair.itemName} onChange={(e) => setNewRepair({ ...newRepair, itemName: e.target.value })} className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input type="number" placeholder="Est. ₹" value={newRepair.estimatedCost} onChange={(e) => setNewRepair({ ...newRepair, estimatedCost: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
-                    <button type="submit" className="bg-emerald-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">+ Ticket</button>
+                    <button type="submit" className="bg-blue-600 text-white font-bold py-2 rounded-xl text-xs cursor-pointer">+ Ticket</button>
                   </form>
                   {repairs.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">No repair tickets logged yet.</p>
@@ -3149,7 +3155,7 @@ export default function MujahidElectronicApp() {
                     return (
                       <div key={r.id || r.tokenNo} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div>
-                          <span className="font-black text-emerald-400">{r.tokenNo}</span> · <b>{r.customerName}</b> ({r.customerPhone || 'No Phone'}) · {r.itemName}
+                          <span className="font-black text-blue-400">{r.tokenNo}</span> · <b>{r.customerName}</b> ({r.customerPhone || 'No Phone'}) · {r.itemName}
                           {est > 0 && <p className="text-[11px] text-slate-400">Est: ₹{est} · Advance: ₹{adv} · Due: ₹{Math.max(0, est - adv)}</p>}
                         </div>
                         <div className="flex items-center gap-2">
@@ -3160,7 +3166,7 @@ export default function MujahidElectronicApp() {
                               await refreshAllData();
                               scheduleAutoSync();
                             }}
-                            className="bg-white dark:bg-slate-800 rounded-lg px-2 py-1 font-bold text-emerald-400"
+                            className="bg-white dark:bg-slate-800 rounded-lg px-2 py-1 font-bold text-blue-400"
                           >
                             <option value="Received">Received</option>
                             <option value="Checking">Checking</option>
@@ -3180,7 +3186,7 @@ export default function MujahidElectronicApp() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 animate-fade-in">
                   <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border-2 border-red-500/40 space-y-2.5">
                     <h3 className="font-black text-red-500 text-sm">Reset & Re-Seed Database</h3>
-                    <button onClick={handleResetAndSeedAll} disabled={repairingSchema} className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🔄 Fresh Reset & Seed Cloud + Local</button>
+                    <button onClick={handleResetAndSeedAll} disabled={repairingSchema} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">🔄 Fresh Reset & Seed Cloud + Local</button>
                     <button onClick={handleClearTestBillsOnly} className="w-full bg-amber-500 text-slate-950 font-bold py-2.5 rounded-xl text-xs cursor-pointer">🧹 Clear Test Bills Only</button>
                     <button
                       onClick={() => {
@@ -3198,7 +3204,7 @@ export default function MujahidElectronicApp() {
                     <h3 className="font-black text-sm">Cloud Sync & JSON Backup</h3>
                     <button onClick={handleRepairCloudSchema} disabled={repairingSchema} className="w-full bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">⚡ Repair / Verify 17 Cloud Tables</button>
                     <button onClick={handleCloudSync} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">☁️ Sync Cloud Now</button>
-                    <button onClick={handleDownloadBackup} className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">📥 Download Backup (.JSON)</button>
+                    <button onClick={handleDownloadBackup} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">📥 Download Backup (.JSON)</button>
                     <label className="block text-center w-full bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                       📤 Restore Backup File
                       <input type="file" accept=".json" className="hidden" onChange={handleRestoreBackup} />
@@ -3223,17 +3229,17 @@ export default function MujahidElectronicApp() {
               </div>
               <div className="flex flex-wrap gap-3">
                 {SHOP_CONFIG.phones.map((ph) => (
-                  <a key={ph} href={`tel:${ph.replace(/\s+/g, '')}`} className="hover:text-emerald-400 font-semibold">{ph}</a>
+                  <a key={ph} href={`tel:${ph.replace(/\s+/g, '')}`} className="hover:text-blue-400 font-semibold">{ph}</a>
                 ))}
               </div>
             </div>
           </footer>
 
           <nav aria-label="Mobile Navigation" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1 text-[10px] font-bold">
-            <button onClick={() => setPublicSection('store')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'store' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+            <button onClick={() => setPublicSection('store')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'store' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
               <Store className="w-4 h-4" /> Shop
             </button>
-            <button onClick={() => setPublicSection('track')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'track' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+            <button onClick={() => setPublicSection('track')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'track' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
               <Wrench className="w-4 h-4" /> Track
             </button>
             <button onClick={() => setShowPublicCartModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-amber-400 relative">
@@ -3243,7 +3249,7 @@ export default function MujahidElectronicApp() {
             <button onClick={() => setShowCustomerModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-cyan-400">
               <User className="w-4 h-4" /> Account
             </button>
-            <button onClick={() => setPublicSection('about')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'about' ? 'text-emerald-500 bg-emerald-500/10' : 'text-slate-400'}`}>
+            <button onClick={() => setPublicSection('about')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'about' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
               <Info className="w-4 h-4" /> About
             </button>
           </nav>
@@ -3371,7 +3377,7 @@ export default function MujahidElectronicApp() {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] text-slate-400 font-bold uppercase">Selling Price ₹</label>
-                <input type="number" value={editingProduct.displayPrice} onChange={(e) => setEditingProduct({ ...editingProduct, displayPrice: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-emerald-400" />
+                <input type="number" value={editingProduct.displayPrice} onChange={(e) => setEditingProduct({ ...editingProduct, displayPrice: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-blue-400" />
               </div>
               <div>
                 <label className="text-[10px] text-slate-400 font-bold uppercase">MRP ₹</label>
@@ -3400,7 +3406,7 @@ export default function MujahidElectronicApp() {
               <label className="text-[10px] text-slate-400 font-bold uppercase">Description</label>
               <textarea rows={2} value={editingProduct.description || ''} onChange={(e) => setEditingProduct({ ...editingProduct, description: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
             </div>
-            <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
+            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
               Save Product Changes
             </button>
           </form>
@@ -3458,7 +3464,7 @@ export default function MujahidElectronicApp() {
         >
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3.5 my-auto">
             <div className="flex justify-between items-center border-b border-slate-700 pb-3">
-              <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-500" /> Checkout & Payment</h3>
+              <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-blue-500" /> Checkout & Payment</h3>
               <button onClick={() => setShowPublicCartModal(false)} aria-label="Close checkout" className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
 
@@ -3478,9 +3484,9 @@ export default function MujahidElectronicApp() {
                     <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-600 rounded-lg px-1 py-0.5">
                       <button onClick={() => updatePublicCartQty(item.id, -1)} className="p-0.5 text-red-400 cursor-pointer"><Minus className="w-3 h-3" /></button>
                       <span className="font-black px-1">{item.qty}</span>
-                      <button onClick={() => updatePublicCartQty(item.id, 1)} className="p-0.5 text-emerald-400 cursor-pointer"><Plus className="w-3 h-3" /></button>
+                      <button onClick={() => updatePublicCartQty(item.id, 1)} className="p-0.5 text-blue-400 cursor-pointer"><Plus className="w-3 h-3" /></button>
                     </div>
-                    <span className="font-black text-emerald-500">₹{item.qty * item.displayPrice}</span>
+                    <span className="font-black text-blue-500">₹{item.qty * item.displayPrice}</span>
                   </div>
                 </div>
               ))}
@@ -3489,15 +3495,15 @@ export default function MujahidElectronicApp() {
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="Coupon Code (e.g. DAWAT10)"
+                placeholder="Coupon Code (e.g. SAVE10)"
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value)}
                 className="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs uppercase font-bold outline-none"
               />
-              <button onClick={handleApplyCoupon} className="bg-emerald-600 text-white font-bold px-3.5 py-2 rounded-xl text-xs cursor-pointer">Apply</button>
+              <button onClick={handleApplyCoupon} className="bg-blue-600 text-white font-bold px-3.5 py-2 rounded-xl text-xs cursor-pointer">Apply</button>
             </div>
             {appliedCoupon && (
-              <p className="text-xs text-emerald-400 font-bold">✓ Coupon {appliedCoupon.code} applied (-₹{couponDiscount})</p>
+              <p className="text-xs text-blue-400 font-bold">✓ Coupon {appliedCoupon.code} applied (-₹{couponDiscount})</p>
             )}
 
             <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-700/50 flex items-center justify-between text-xs">
@@ -3508,7 +3514,7 @@ export default function MujahidElectronicApp() {
                     checked={useWalletInCart}
                     disabled={(currentCustomer.walletBalance || 0) <= 0}
                     onChange={(e) => setUseWalletInCart(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600"
+                    className="w-4 h-4 accent-blue-600"
                   />
                   <span>Use Wallet Balance (₹{currentCustomer.walletBalance || 0})</span>
                 </label>
@@ -3517,7 +3523,7 @@ export default function MujahidElectronicApp() {
                   🎁 Login to use Wallet / Add Money →
                 </button>
               )}
-              {walletDiscount > 0 && <span className="text-emerald-400 font-black">-₹{walletDiscount}</span>}
+              {walletDiscount > 0 && <span className="text-blue-400 font-black">-₹{walletDiscount}</span>}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -3527,41 +3533,49 @@ export default function MujahidElectronicApp() {
             <input type="text" placeholder="Delivery Address" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
             {publicCartFinalTotal > 0 ? (
-              <div className="bg-slate-100 dark:bg-slate-900/70 p-3 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700 text-xs">
-                <Image
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(`upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${publicCartFinalTotal}&cu=INR`)}`}
-                  alt="Shop UPI QR"
-                  width={80}
-                  height={80}
-                  unoptimized
-                  className="w-20 h-20 rounded bg-white p-1 border shrink-0"
-                />
-                <div className="flex-1 space-y-1.5">
-                  <p className="font-bold text-emerald-500">Scan & Pay ₹{publicCartFinalTotal} via UPI</p>
-                  <p className="text-[10px] text-slate-400">UPI ID: {activeQr.upiId}</p>
-                  <input
-                    type="text"
-                    placeholder="Enter 12-digit UTR / Ref No."
-                    value={checkoutUtr}
-                    onChange={(e) => setCheckoutUtr(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-600 text-xs outline-none"
+              <div className="space-y-2.5">
+                <a
+                  href={`/pay?amount=${encodeURIComponent(publicCartFinalTotal)}&name=${encodeURIComponent(publicCustomerName)}&phone=${encodeURIComponent(publicCustomerPhone)}`}
+                  className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold py-2.5 rounded-xl text-xs shadow-lg"
+                >
+                  <CreditCard className="w-4 h-4" /> Pay ₹{publicCartFinalTotal} Online (Card / UPI via Razorpay)
+                </a>
+                <div className="bg-slate-100 dark:bg-slate-900/70 p-3 rounded-xl flex items-center gap-3 border border-slate-200 dark:border-slate-700 text-xs">
+                  <Image
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(`upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(SHOP_CONFIG.name)}&am=${publicCartFinalTotal}&cu=INR`)}`}
+                    alt="Shop UPI QR"
+                    width={80}
+                    height={80}
+                    unoptimized
+                    className="w-20 h-20 rounded bg-white p-1 border shrink-0"
                   />
+                  <div className="flex-1 space-y-1.5">
+                    <p className="font-bold text-blue-500">Or Scan & Pay ₹{publicCartFinalTotal} via UPI</p>
+                    <p className="text-[10px] text-slate-400">UPI ID: {activeQr.upiId}</p>
+                    <input
+                      type="text"
+                      placeholder="Enter 12-digit UTR / Ref No."
+                      value={checkoutUtr}
+                      onChange={(e) => setCheckoutUtr(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-600 text-xs outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold text-center">
+              <div className="p-3 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 text-xs font-bold text-center">
                 ✓ Full amount covered by Wallet! Click below to confirm.
               </div>
             )}
 
             <div className="flex justify-between items-center text-base font-black pt-1">
               <span>Final Payable:</span>
-              <span className="text-emerald-500">₹{publicCartFinalTotal}</span>
+              <span className="text-blue-500">₹{publicCartFinalTotal}</span>
             </div>
 
             <button
               onClick={handlePlaceDirectOrder}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer"
+              className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer"
             >
               ✅ Confirm Payment & Place Order (₹{publicCartFinalTotal})
             </button>
@@ -3574,15 +3588,15 @@ export default function MujahidElectronicApp() {
       {/* ==================== ORDER CONFIRMATION POPUP ==================== */}
       {orderSuccessData && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full border border-emerald-500/40 shadow-2xl text-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-2xl">✓</div>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-sm w-full border border-blue-500/40 shadow-2xl text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center mx-auto text-2xl">✓</div>
             <h3 className="font-black text-lg">Order Placed Successfully!</h3>
             <p className="text-xs text-slate-400">
-              Order No: <b className="text-emerald-400">{orderSuccessData.orderNo}</b><br />
+              Order No: <b className="text-blue-400">{orderSuccessData.orderNo}</b><br />
               Total: <b>₹{orderSuccessData.total}</b> ({orderSuccessData.paymentMethod})<br />
               Track your order anytime in <b>Track Order / Repair</b> or <b>My Profile</b>.
             </p>
-            <button onClick={() => setOrderSuccessData(null)} className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+            <button onClick={() => setOrderSuccessData(null)} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
               Continue Shopping
             </button>
           </div>
@@ -3597,7 +3611,7 @@ export default function MujahidElectronicApp() {
             toast.type === 'error'
               ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
               : toast.type === 'success'
-              ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+              ? 'bg-blue-950/95 border-blue-500/50 text-blue-200'
               : 'bg-slate-900/95 border-cyan-500/40 text-cyan-200'
           }`}
         >
@@ -3617,7 +3631,7 @@ export default function MujahidElectronicApp() {
             <input type="email" placeholder="Admin Email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             <input type="password" placeholder="Admin Password" value={loginPin} onChange={(e) => setLoginPin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold outline-none" />
             {loginError && <p className="text-xs font-semibold text-red-500">{loginError}</p>}
-            <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">Unlock Admin Suite</button>
+            <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl text-xs shadow cursor-pointer">Unlock Admin Suite</button>
           </form>
         </div>
       )}

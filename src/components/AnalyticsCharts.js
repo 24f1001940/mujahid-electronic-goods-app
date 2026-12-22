@@ -19,7 +19,7 @@ import {
 import { TrendingUp, ArrowUpRight, ArrowDownRight, PackageCheck } from 'lucide-react';
 import { getIstDateKey } from '@/lib/db';
 
-const COLORS = ['#10b981', '#06b6d4', '#f59e0b', '#8b5cf6'];
+const COLORS = ['#2563eb', '#06b6d4', '#f59e0b', '#8b5cf6'];
 
 export default function AnalyticsCharts({
   invoices = [],
@@ -127,7 +127,7 @@ export default function AnalyticsCharts({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-black text-base flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-emerald-500" /> 7-Day Sales & Revenue Trend
+                <TrendingUp className="w-4 h-4 text-blue-500" /> 7-Day Sales & Revenue Trend
               </h3>
               <p className="text-xs text-slate-400">Combined Counter POS + Online Customer Orders</p>
             </div>
@@ -137,8 +137,8 @@ export default function AnalyticsCharts({
               <AreaChart data={sevenDayData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
                 <defs>
                   <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.45} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#2563eb" stopOpacity={0.45} />
+                    <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="onlineGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.4} />
@@ -151,7 +151,7 @@ export default function AnalyticsCharts({
                 <Tooltip
                   contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '12px', fontSize: '12px' }}
                 />
-                <Area type="monotone" dataKey="Sales" stroke="#10b981" strokeWidth={2.5} fill="url(#salesGrad)" />
+                <Area type="monotone" dataKey="Sales" stroke="#2563eb" strokeWidth={2.5} fill="url(#salesGrad)" />
                 <Area type="monotone" dataKey="Online" stroke="#06b6d4" strokeWidth={2} fill="url(#onlineGrad)" />
                 {showSecretCost && <Area type="monotone" dataKey="Profit" stroke="#f59e0b" strokeWidth={2} fillOpacity={0} />}
               </AreaChart>
@@ -259,7 +259,7 @@ export default function AnalyticsCharts({
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
                           row.qtyChange > 0
-                            ? 'bg-emerald-500/15 text-emerald-400'
+                            ? 'bg-blue-500/15 text-blue-400'
                             : 'bg-rose-500/15 text-rose-400'
                         }`}
                       >
@@ -268,7 +268,7 @@ export default function AnalyticsCharts({
                       </span>
                     </td>
                     <td className="py-2.5 px-3 font-bold">{row.item}</td>
-                    <td className={`py-2.5 px-3 text-right font-black ${row.qtyChange > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <td className={`py-2.5 px-3 text-right font-black ${row.qtyChange > 0 ? 'text-blue-400' : 'text-rose-400'}`}>
                       {row.qtyChange > 0 ? `+${row.qtyChange}` : row.qtyChange}
                     </td>
                     <td className="py-2.5 px-3 text-right font-bold">{row.newStock}</td>
