@@ -142,6 +142,35 @@ export async function upsertFirestoreOrder(order) {
   }
 }
 
+export async function fetchFirestoreOrders() {
+  const docs = await fetchFirestoreCollection('orders');
+  return docs
+    .filter((o) => o && o.orderNo && !o.isDeleted)
+    .map((o) => ({
+      ...o,
+      orderNo: String(o.orderNo),
+      customerName: String(o.customerName || 'Customer'),
+      customerPhone: String(o.customerPhone || ''),
+      customerEmail: String(o.customerEmail || ''),
+      address: String(o.address || ''),
+      mapUrl: String(o.mapUrl || ''),
+      latitude: Number(o.latitude) || 0,
+      longitude: Number(o.longitude) || 0,
+      items: Array.isArray(o.items) ? o.items : [],
+      total: Number(o.total) || 0,
+      subtotal: Number(o.subtotal) || Number(o.total) || 0,
+      discount: Number(o.discount) || 0,
+      status: String(o.status || 'NEW'),
+      payMethod: String(o.payMethod || 'Razorpay Online'),
+      paymentMethod: String(o.paymentMethod || o.payMethod || 'RAZORPAY'),
+      utrRef: String(o.utrRef || o.paymentUtr || ''),
+      paymentUtr: String(o.paymentUtr || o.utrRef || ''),
+      paymentVerified: Boolean(o.paymentVerified),
+      createdAt: String(o.createdAt || o.updatedAt || new Date().toISOString()),
+      updatedAt: String(o.updatedAt || o.createdAt || new Date().toISOString())
+    }));
+}
+
 export async function upsertFirestoreProduct(prod) {
   if (!prod?.id) return false;
   try {

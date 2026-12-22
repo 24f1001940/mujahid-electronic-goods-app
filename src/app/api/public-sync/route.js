@@ -2,8 +2,10 @@
 import { NextResponse } from 'next/server';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { cookies } from 'next/headers';
+import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
-import { fetchFirestoreCollection, fetchFirestoreProductsPublic, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
+import { fetchFirestoreCollection, fetchFirestoreOrders, fetchFirestoreProductsPublic, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -158,6 +160,31 @@ export async function GET(request) {
     if (lookupPhone.length === 10 || queryRef) {
       customerData = await fetchCustomerRecords(supabase, lookupPhone, queryRef);
     }
+
+    // Merge live Firebase Firestore orders so Phone 2 orders appear on Website Admin & matching Customer Profiles!
+    const cookieStore = await cookies();
+    const isAdminReq = verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value);
+    const lookupEmail = String(searchParams.get('email') || '').trim().toLowerCase();
+    const firestoreOrders = await fetchFirestoreOrders();
+    const visibleFirestoreOrders = firestoreOrders.filter((o) => {
+      if (isAdminReq) return true;
+      const ordPhone = normalizePhone(o.customerPhone);
+      const ordEmail = String(o.customerEmail || '').trim().toLowerCase();
+      if (lookupPhone.length === 10 && ordPhone === lookupPhone) return true;
+      if (lookupEmail && ordEmail && ordEmail === lookupEmail) return true;
+      if (queryRef && String(o.orderNo || '').trim().toLowerCase() === queryRef) return true;
+      return false;
+    });
+    const mergedOrdersMap = new Map();
+    for (const o of [...(customerData.orders || []), ...visibleFirestoreOrders]) {
+      if (o?.orderNo) {
+        const prev = mergedOrdersMap.get(o.orderNo);
+        const tsNew = Date.parse(o.updatedAt || '') || 0;
+        const tsPrev = Date.parse(prev?.updatedAt || '') || 0;
+        if (!prev || tsNew >= tsPrev) mergedOrdersMap.set(o.orderNo, o);
+      }
+    }
+    customerData.orders = Array.from(mergedOrdersMap.values());
     const currentSyncState = await getCloudSyncState();
     if (currentSyncState.resetting || currentSyncState.epoch !== syncState.epoch) {
       return NextResponse.json({ success: false, offline: true, syncEpoch: currentSyncState.epoch, error: 'The shop database is resetting. Retry shortly.' }, { status: 503, headers: NO_STORE });

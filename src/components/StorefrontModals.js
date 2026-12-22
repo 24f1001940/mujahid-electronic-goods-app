@@ -318,6 +318,11 @@ export function CustomerAuthWalletModal({
   const [editName, setEditName] = useState(customer?.name || '');
   const [editEmail, setEditEmail] = useState(customer?.email || '');
   const [editAddress, setEditAddress] = useState(customer?.address || '');
+  const [editLat, setEditLat] = useState(customer?.latitude || 0);
+  const [editLng, setEditLng] = useState(customer?.longitude || 0);
+  const [editMapUrl, setEditMapUrl] = useState(customer?.mapUrl || '');
+  const [editNewPwd, setEditNewPwd] = useState('');
+  const [gpsStatus, setGpsStatus] = useState('');
 
   const [topupAmount, setTopupAmount] = useState('100');
   const [topupUtr, setTopupUtr] = useState('');
@@ -442,8 +447,56 @@ export function CustomerAuthWalletModal({
                 <div>
                   <label className="text-[10px] text-slate-400 uppercase font-bold">Saved Delivery Address</label>
                   <textarea rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="House No, Street, Area, City..." className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator?.geolocation) return setGpsStatus('GPS not supported in this browser.');
+                      setGpsStatus('Fetching GPS...');
+                      navigator.geolocation.getCurrentPosition(
+                        async (pos) => {
+                          const { latitude, longitude } = pos.coords;
+                          setEditLat(latitude);
+                          setEditLng(longitude);
+                          setEditMapUrl(`https://www.google.com/maps?q=${latitude},${longitude}`);
+                          try {
+                            const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+                            const d = await r.json();
+                            if (d?.display_name) setEditAddress(d.display_name);
+                            setGpsStatus('✓ GPS location fetched!');
+                          } catch {
+                            setEditAddress(`Lat ${latitude.toFixed(5)}, Lng ${longitude.toFixed(5)}`);
+                            setGpsStatus('✓ Coordinates saved!');
+                          }
+                        },
+                        () => setGpsStatus('Permission denied or GPS off.'),
+                        { enableHighAccuracy: true, timeout: 10000 }
+                      );
+                    }}
+                    className="mt-1.5 w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-400 font-bold cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5" /> Use Current GPS Location
+                  </button>
+                  {gpsStatus && <p className="text-[10px] text-cyan-400 font-semibold mt-1">{gpsStatus}</p>}
                 </div>
-                <button onClick={() => onUpdateProfile({ name: editName, email: editEmail, address: editAddress })} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
+                <div>
+                  <label className="text-[10px] text-slate-400 uppercase font-bold">New Password (Optional)</label>
+                  <input type="password" value={editNewPwd} onChange={(e) => setEditNewPwd(e.target.value)} placeholder="Leave blank to keep current password" className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 outline-none" />
+                </div>
+                <button
+                  onClick={() => {
+                    onUpdateProfile({
+                      name: editName,
+                      email: editEmail,
+                      address: editAddress,
+                      latitude: editLat,
+                      longitude: editLng,
+                      mapUrl: editMapUrl,
+                      newPassword: editNewPwd
+                    });
+                    setEditNewPwd('');
+                  }}
+                  className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl cursor-pointer"
+                >
                   Save Profile Changes
                 </button>
               </div>

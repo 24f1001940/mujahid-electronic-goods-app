@@ -86,6 +86,10 @@ export default function MujahidElectronicApp() {
   const [publicCustomerName, setPublicCustomerName] = useState('');
   const [publicCustomerPhone, setPublicCustomerPhone] = useState('');
   const [publicCustomerAddress, setPublicCustomerAddress] = useState('');
+  const [publicCustomerLat, setPublicCustomerLat] = useState(0);
+  const [publicCustomerLng, setPublicCustomerLng] = useState(0);
+  const [publicCustomerMapUrl, setPublicCustomerMapUrl] = useState('');
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [useWalletInCart, setUseWalletInCart] = useState(false);
@@ -661,16 +665,22 @@ export default function MujahidElectronicApp() {
     return { success: true };
   };
 
-  const handleUpdateCustomerProfile = async ({ name, email, address }) => {
+  const handleUpdateCustomerProfile = async ({ name, email, address, latitude = 0, longitude = 0, mapUrl = '', newPassword = '' }) => {
     if (!currentCustomer) return;
     const now = new Date().toISOString();
     const updated = {
       ...currentCustomer,
-      name: name.trim() || currentCustomer.name,
-      email: email.trim(),
-      address: address.trim(),
+      name: (name || currentCustomer.name).trim(),
+      email: (email ?? currentCustomer.email ?? '').trim(),
+      address: (address ?? currentCustomer.address ?? '').trim(),
+      latitude: latitude || currentCustomer.latitude || 0,
+      longitude: longitude || currentCustomer.longitude || 0,
+      mapUrl: mapUrl || currentCustomer.mapUrl || '',
       updatedAt: now
     };
+    if (newPassword && newPassword.trim().length >= 4) {
+      updated.passwordHash = await hashCustomerPassword(newPassword.trim());
+    }
     await db.customers.update(currentCustomer.id, updated);
     const res = await pushPublicAction('customer_upsert', updated);
     const finalCust = res.data?.customer ? { ...updated, ...res.data.customer, id: currentCustomer.id } : updated;
@@ -680,8 +690,40 @@ export default function MujahidElectronicApp() {
     setCurrentCustomer(finalCust);
     setPublicCustomerName(finalCust.name);
     setPublicCustomerAddress(finalCust.address);
-    alert(res.ok ? '✅ Profile saved and synced!' : '✅ Profile saved locally (will sync when online).');
+    if (finalCust.mapUrl) setPublicCustomerMapUrl(finalCust.mapUrl);
+    showToast?.(newPassword ? 'Profile & password updated!' : res.ok ? 'Profile & location saved!' : 'Saved locally (will sync online).', 'success');
     await refreshAllData();
+  };
+
+  const handleFetchCheckoutGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      alert('GPS location is not supported in this browser.');
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const mapUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
+        setPublicCustomerLat(latitude);
+        setPublicCustomerLng(longitude);
+        setPublicCustomerMapUrl(mapUrl);
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+          const d = await r.json();
+          if (d?.display_name) setPublicCustomerAddress(d.display_name);
+        } catch {
+          setPublicCustomerAddress(`Lat ${latitude.toFixed(5)}, Lng ${longitude.toFixed(5)}`);
+        } finally {
+          setGpsLoading(false);
+        }
+      },
+      () => {
+        setGpsLoading(false);
+        alert('Location access denied or unavailable. Please type your address manually.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   const handleCustomerLogout = () => {
@@ -818,7 +860,11 @@ export default function MujahidElectronicApp() {
       orderNo,
       customerName: finalName,
       customerPhone: cleanPhone,
+      customerEmail: (currentCustomer?.email || '').trim().toLowerCase(),
       address: finalAddr,
+      latitude: publicCustomerLat || currentCustomer?.latitude || 0,
+      longitude: publicCustomerLng || currentCustomer?.longitude || 0,
+      mapUrl: publicCustomerMapUrl || currentCustomer?.mapUrl || '',
       items: publicCart.map(({ id, name, qty, displayPrice }) => ({ id, name, qty, displayPrice })),
       subtotal: publicCartSubtotal,
       couponCode: appliedCoupon?.code || '',
@@ -1737,10 +1783,19 @@ export default function MujahidElectronicApp() {
   const [todayYear, todayMonth, todayDay] = todayStr.split('-');
   const todayDisplayStr = todayYear ? `${todayDay}/${todayMonth}/${todayYear}` : '';
   const todayInvoices = invoices.filter(inv => todayStr && (inv.dateKey === todayStr || inv.dateOnly === todayDisplayStr));
+  const todayOnlineOrders = orders.filter(ord => {
+    if (!todayStr || String(ord.status || '').toUpperCase() === 'CANCELLED') return false;
+    const iso = String(ord.updatedAt || ord.createdAt || '');
+    if (iso.length >= 10 && iso[4] === '-' && iso[7] === '-') {
+      return getIstDateKey(iso) === todayStr;
+    }
+    return false;
+  });
   const todayExpensesList = expenses.filter(exp => todayStr && (exp.dateKey === todayStr || exp.dateOnly === todayDisplayStr));
-  const todayTotalSales = todayInvoices.reduce((s, i) => s + (i.finalPayable || 0), 0);
+  const todayOnlineSales = todayOnlineOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+  const todayTotalSales = todayInvoices.reduce((s, i) => s + (i.finalPayable || 0), 0) + todayOnlineSales;
   const todayCashCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.cash ?? (i.paymentMode === 'CASH' ? i.paidAmount || 0 : 0)), 0);
-  const todayUpiCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.upi ?? (i.paymentMode === 'UPI' ? i.paidAmount || 0 : 0)), 0);
+  const todayUpiCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.upi ?? (i.paymentMode === 'UPI' ? i.paidAmount || 0 : 0)), 0) + todayOnlineSales;
   const todayTotalExpenses = todayExpensesList.reduce((s, e) => s + (e.amount || 0), 0);
   const netCashInGalla = todayCashCollected - todayTotalExpenses;
   const todayNetProfit = todayInvoices.reduce((s, i) => s + (i.secretProfit || 0), 0) - todayTotalExpenses;
@@ -3227,16 +3282,21 @@ export default function MujahidElectronicApp() {
                     <div key={order.id || order.orderNo} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex flex-wrap justify-between gap-3 text-xs">
                       <div className="space-y-1 max-w-xl">
                         <p className="font-black text-blue-500">{order.orderNo}</p>
-                        <p className="font-bold">{order.customerName} ({order.customerPhone})</p>
+                        <p className="font-bold">{order.customerName} ({order.customerPhone}){order.customerEmail ? ` · ${order.customerEmail}` : ''}</p>
                         {order.address && <p className="text-slate-300">Address: {order.address}</p>}
+                        {order.mapUrl && (
+                          <a href={order.mapUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-400 underline">
+                            <MapPin className="w-3 h-3" /> Open Delivery Pin on Google Maps
+                          </a>
+                        )}
                         {Array.isArray(order.items) && order.items.length > 0 && (
                           <p className="text-slate-300">
                             Items: {order.items.map((i) => `${i.qty}× ${i.name} (₹${i.displayPrice})`).join(', ')}
                           </p>
                         )}
                         <p className="text-slate-400">
-                          Payment: <b>{order.paymentMethod || 'UPI_ONLINE'}</b> {order.paymentUtr ? `· UTR: ${order.paymentUtr}` : ''}
-                          {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+                          Payment: <b>{order.payMethod || order.paymentMethod || 'RAZORPAY'}</b>{order.paymentVerified ? ' ✓ VERIFIED' : ''} {order.paymentUtr || order.utrRef ? `· Ref: ${order.paymentUtr || order.utrRef}` : ''}
+                          {order.createdAt ? ` · ${String(order.createdAt)}` : ''}
                         </p>
                         {order.couponCode && <p className="text-blue-400">Coupon {order.couponCode}: -₹{order.couponDiscount}</p>}
                         {order.walletUsed > 0 && <p className="text-amber-400">Wallet Used: -₹{order.walletUsed}</p>}
@@ -3818,7 +3878,18 @@ export default function MujahidElectronicApp() {
               <input type="text" placeholder="Your Name" value={publicCustomerName} onChange={(e) => setPublicCustomerName(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
               <input type="tel" placeholder="Mobile Number" value={publicCustomerPhone} onChange={(e) => setPublicCustomerPhone(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
             </div>
-            <input type="text" placeholder="Delivery Address" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+            <div className="space-y-1.5">
+              <input type="text" placeholder="Delivery Address" value={publicCustomerAddress} onChange={(e) => setPublicCustomerAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+              <button
+                type="button"
+                onClick={handleFetchCheckoutGps}
+                disabled={gpsLoading}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-400 text-[11px] font-bold cursor-pointer disabled:opacity-60"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                {gpsLoading ? 'Fetching GPS Location...' : publicCustomerMapUrl ? '✓ GPS Location Attached (Tap to Refresh)' : 'Use My Current GPS Location'}
+              </button>
+            </div>
 
             {publicCartFinalTotal > 0 ? (
               <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/35 text-xs space-y-1">
