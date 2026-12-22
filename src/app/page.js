@@ -1949,6 +1949,10 @@ export default function MujahidElectronicApp() {
       stock: Number(newProd.stock) || 0,
       warranty: newProd.warranty || 'No Warranty',
       description: newProd.description || '',
+      colorVariants: String(newProd.colorVariants || '')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean),
       isLegacyStock: newProd.isLegacyStock,
       arrivalDate: arrivalStamp,
       itemType: 'FINISHED_GOOD',
@@ -2617,17 +2621,15 @@ export default function MujahidElectronicApp() {
               <div className="admin-nav-items">
                 {[
                   { id: 'dashboard', label: 'Dashboard & Graphs', icon: LayoutDashboard },
-                  { id: 'pos', label: 'Billing (POS)', icon: ShoppingCart },
-                  { id: 'khata', label: `Udhaar Khata (${khataList.length})`, icon: BookOpen },
-                  { id: 'orders', label: `Online Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
-                  { id: 'coupons', label: `Coupons & Wallet (${pendingWalletActions})`, icon: Tag },
-                  { id: 'hisaab', label: 'Daily Galla & Kharcha', icon: TrendingUp },
-                  { id: 'warranty', label: 'Warranty & Bills', icon: History },
+                  { id: 'pos', label: 'POS Billing', icon: ShoppingCart },
                   { id: 'stock', label: `Stock (${products.length})`, icon: Package },
-                  { id: 'raw', label: 'Raw Materials', icon: Layers },
-                  { id: 'qrs', label: 'Shopkeeper QRs', icon: QrCode },
+                  { id: 'orders', label: `Online Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
+                  { id: 'khata', label: `Udhaar Khata (${khataList.length})`, icon: BookOpen },
+                  { id: 'coupons', label: `Coupons & Wallet (${pendingWalletActions})`, icon: Tag },
+                  { id: 'hisaab', label: 'Daily Galla & Expenses', icon: TrendingUp },
+                  { id: 'warranty', label: 'Warranty & Bills', icon: History },
                   { id: 'repairs', label: 'Repairs', icon: Wrench },
-                  { id: 'backup', label: 'Reset DB & Cloud', icon: Database }
+                  { id: 'backup', label: 'Database & Sync', icon: Database }
                 ].map((t) => {
                   const Icon = t.icon;
                   return (
@@ -2714,8 +2716,8 @@ export default function MujahidElectronicApp() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[
                       { label: 'Today Sales', value: `₹${todayTotalSales.toLocaleString('en-IN')}`, detail: `${todayInvoices.length} invoices`, tone: 'cyan' },
-                      { label: 'Cash Collected', value: `₹${todayCashCollected.toLocaleString('en-IN')}`, detail: 'Cash drawer', tone: 'blue' },
-                      { label: 'UPI Collected', value: `₹${todayUpiCollected.toLocaleString('en-IN')}`, detail: 'QR payments', tone: 'violet' },
+                      { label: 'Cash Collected', value: `₹${todayCashCollected.toLocaleString('en-IN')}`, detail: 'POS Cash', tone: 'blue' },
+                      { label: 'Online / Razorpay', value: `₹${todayUpiCollected.toLocaleString('en-IN')}`, detail: 'Razorpay Checkout & Live QR', tone: 'violet' },
                       { label: 'Outstanding Dues', value: `₹${totalMarketUdhaarPending.toLocaleString('en-IN')}`, detail: `${khataList.length} customers`, tone: 'amber' },
                       { label: 'Today Expenses', value: `₹${todayTotalExpenses.toLocaleString('en-IN')}`, detail: `${todayExpensesList.length} entries`, tone: 'orange' },
                       { label: 'Estimated Profit', value: showSecretCost ? `₹${todayNetProfit.toLocaleString('en-IN')}` : '••••', detail: 'After expenses', tone: 'green' },
@@ -3109,9 +3111,10 @@ export default function MujahidElectronicApp() {
                     </div>
                     <input type="text" placeholder="Search Tags (ahu, nb15, tar)" value={newProd.keywords} onChange={(e) => setNewProd({ ...newProd, keywords: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="number" placeholder="Selling Price ₹" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
-                      <input type="number" placeholder="MRP ₹" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="number" placeholder="SP (Selling Price ₹)" value={newProd.displayPrice} onChange={(e) => setNewProd({ ...newProd, displayPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold" />
+                      <input type="number" placeholder="Max Price (MRP ₹)" value={newProd.mrp} onChange={(e) => setNewProd({ ...newProd, mrp: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
+                    <input type="text" placeholder="Color Variants (optional: Black, Silver, Blue)" value={newProd.colorVariants || ''} onChange={(e) => setNewProd({ ...newProd, colorVariants: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-3 gap-2">
                       <input type="number" placeholder="Min ₹" value={newProd.minPrice} onChange={(e) => setNewProd({ ...newProd, minPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       <input type="number" placeholder="Cost ₹" value={newProd.costPrice} onChange={(e) => setNewProd({ ...newProd, costPrice: e.target.value })} className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />

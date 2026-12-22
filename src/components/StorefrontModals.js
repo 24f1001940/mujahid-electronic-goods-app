@@ -32,6 +32,10 @@ export function ProductDetailModal({
   getProductName
 }) {
   const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const variants = Array.isArray(product?.colorVariants)
+    ? product.colorVariants.filter((v) => typeof v === 'string' && v.trim())
+    : [];
+  const [selectedColor, setSelectedColor] = useState(variants[0] || '');
 
   useEffect(() => {
     if (!product) return undefined;
@@ -168,10 +172,31 @@ export function ProductDetailModal({
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
                     <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
                   </span>
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold ${isOutOfStock ? 'bg-rose-500/15 text-rose-400' : 'bg-blue-500/10 text-blue-400'}`}>
-                    <CheckCircle2 className="w-3.5 h-3.5" /> {isOutOfStock ? 'Out of Stock' : 'In Stock · Tested'}
-                  </span>
                 </div>
+
+                {variants.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Color: <span className="text-blue-400">{selectedColor || variants[0]}</span>
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {variants.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          onClick={() => setSelectedColor(color)}
+                          className={`px-3 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
+                            (selectedColor || variants[0]) === color
+                              ? 'bg-blue-600 text-white border-blue-500 shadow'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-300 border-slate-600 hover:border-blue-400'
+                          }`}
+                        >
+                          {color}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   {product.description ||
