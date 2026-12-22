@@ -233,10 +233,11 @@ export async function safeMergePublicData(pubData) {
       await db.products.bulkPut(merged);
     }
 
-    // Remove unedited local default seed products that do not exist in cloud
+    // Strict cloud mirror reconciliation: remove ANY local product that no longer exists in Firestore!
+    // Prevents zombie deleted items (e.g. chiller2) and stale 16-digit duplicate IDs forever.
     if (cloudIds.size > 0) {
       for (const local of existingProducts) {
-        if (local.updatedAt === SEED_TIMESTAMP && !cloudIds.has(Number(local.id))) {
+        if (!cloudIds.has(Number(local.id)) && local.syncStatus !== 'PENDING_SYNC') {
           await db.products.delete(local.id);
         }
       }

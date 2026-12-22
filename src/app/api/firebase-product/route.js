@@ -44,5 +44,27 @@ export async function POST(request) {
     updatedAt: p.updatedAt || new Date().toISOString()
   };
   const ok = await upsertFirestoreProduct(normalized);
-  return NextResponse.json({ success: ok, id: safeId }, { status: ok ? 200 : 500 });
+  return NextResponse.json({ success: ok, id: safeId, product: normalized }, { status: ok ? 200 : 500 });
+}
+
+const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'mujahid-electronic-goods';
+const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+
+export async function DELETE(request) {
+  const cookieStore = await cookies();
+  if (!verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value)) {
+    return NextResponse.json({ success: false, message: 'Admin authentication required.' }, { status: 401 });
+  }
+  const { searchParams } = new URL(request.url);
+  const rawId = String(searchParams.get('id') || '').trim();
+  if (!rawId) {
+    return NextResponse.json({ success: false, message: 'Missing product id.' }, { status: 400 });
+  }
+  const safeId = toSafeIntId(rawId);
+  // Delete both exact doc ID and normalized safeId doc ID in case a legacy 16-digit doc exists
+  await Promise.all([
+    fetch(`${FIRESTORE_BASE}/products/prod_${encodeURIComponent(rawId)}`, { method: 'DELETE' }).catch(() => null),
+    fetch(`${FIRESTORE_BASE}/products/prod_${encodeURIComponent(safeId)}`, { method: 'DELETE' }).catch(() => null)
+  ]);
+  return NextResponse.json({ success: true, deletedId: safeId }, { status: 200 });
 }

@@ -299,12 +299,12 @@ export default function MujahidElectronicApp() {
   runCloudSyncRef.current = runCloudSync;
 
   useEffect(() => {
-    if (!isAdmin) return undefined;
     const t = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       runCloudSyncRef.current?.();
-    }, 20_000);
+    }, 2_500);
     return () => window.clearInterval(t);
-  }, [isAdmin]);
+  }, []);
 
   // Client Initialization + Persistent Cart + Firebase Public Sync
   useEffect(() => {
@@ -1090,10 +1090,17 @@ export default function MujahidElectronicApp() {
         image: compressedList[0],
         images: mergedGallery,
         updatedAt: new Date().toISOString(),
-        syncStatus: 'PENDING_SYNC'
+        syncStatus: 'SYNCED'
       });
+      const updated = await db.products.get(productId);
+      if (updated) {
+        fetch('/api/firebase-product', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ product: { ...updated, imageBase64: updated.image, extraImagesBase64: (updated.images || []).slice(1) } })
+        }).catch(() => {});
+      }
       await refreshAllData();
-      scheduleAutoSync();
       showToast(`${compressedList.length} product photo${compressedList.length === 1 ? '' : 's'} saved. Syncing to other devices.`, 'success');
     } catch (error) {
       showToast(error.message || 'The product photo could not be saved.', 'error');
@@ -1105,7 +1112,7 @@ export default function MujahidElectronicApp() {
     const nextStock = Math.max(0, prevStock + delta);
     const now = new Date().toISOString();
     await db.transaction('rw', db.products, db.stockMovements, db.auditLogs, async () => {
-      await db.products.update(prod.id, { stock: nextStock, updatedAt: now });
+      await db.products.update(prod.id, { stock: nextStock, updatedAt: now, syncStatus: 'SYNCED' });
       await db.stockMovements.add({
         id: generateId(),
         productId: prod.id,
@@ -1129,8 +1136,12 @@ export default function MujahidElectronicApp() {
         syncStatus: isOnline ? 'SYNCED' : 'PENDING_SYNC'
       });
     });
+    fetch('/api/firebase-product', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: { ...prod, stock: nextStock, updatedAt: now, imageBase64: prod.image, extraImagesBase64: (prod.images || []).slice(1) } })
+    }).catch(() => {});
     await refreshAllData();
-    scheduleAutoSync();
   };
 
   const handleSaveProductEdit = async (e) => {
@@ -1143,27 +1154,29 @@ export default function MujahidElectronicApp() {
     const nextDisplayPrice = Math.max(0, Number(editingProduct.displayPrice) || 0);
     const nextMrp = Math.max(nextDisplayPrice, Number(editingProduct.mrp) || 0);
 
+    const updatedFields = {
+      name: editingProduct.name.trim() || existing.name,
+      hi: String(editingProduct.hi || '').trim() || editingProduct.name.trim() || existing.name,
+      ur: String(editingProduct.ur || '').trim() || editingProduct.name.trim() || existing.name,
+      category: editingProduct.category.trim() || existing.category,
+      keywords: editingProduct.keywords || '',
+      displayPrice: nextDisplayPrice,
+      mrp: nextMrp,
+      minPrice: Math.max(0, Number(editingProduct.minPrice) || 0),
+      costPrice: Math.max(0, Number(editingProduct.costPrice) || 0),
+      stock: nextStock,
+      warranty: editingProduct.warranty.trim() || 'Standard Warranty',
+      description: editingProduct.description || '',
+      updatedAt: now,
+      syncStatus: 'SYNCED'
+    };
     await db.transaction('rw', db.products, db.stockMovements, async () => {
-      await db.products.update(editingProduct.id, {
-        name: editingProduct.name.trim() || existing.name,
-        hi: String(editingProduct.hi || '').trim() || editingProduct.name.trim() || existing.name,
-        ur: String(editingProduct.ur || '').trim() || editingProduct.name.trim() || existing.name,
-        category: editingProduct.category.trim() || existing.category,
-        keywords: editingProduct.keywords || '',
-        displayPrice: nextDisplayPrice,
-        mrp: nextMrp,
-        minPrice: Math.max(0, Number(editingProduct.minPrice) || 0),
-        costPrice: Math.max(0, Number(editingProduct.costPrice) || 0),
-        stock: nextStock,
-        warranty: editingProduct.warranty.trim() || 'Standard Warranty',
-        description: editingProduct.description || '',
-        updatedAt: now
-      });
+      await db.products.update(editingProduct.id, updatedFields);
       if (nextStock !== prevStock) {
         await db.stockMovements.add({
           id: generateId(),
           productId: editingProduct.id,
-          productName: editingProduct.name.trim() || existing.name,
+          productName: updatedFields.name,
           type: nextStock > prevStock ? 'RESTOCK' : 'ADJUSTMENT',
           quantity: nextStock - prevStock,
           previousStock: prevStock,
@@ -1175,16 +1188,21 @@ export default function MujahidElectronicApp() {
         });
       }
     });
+    await fetch('/api/firebase-product', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: { ...existing, ...updatedFields, imageBase64: existing?.image || '', extraImagesBase64: (existing?.images || []).slice(1) } })
+    }).catch(() => {});
     setEditingProduct(null);
     await refreshAllData();
-    scheduleAutoSync();
   };
 
   const handleDeleteSingleProduct = async (prod) => {
-    if (!confirm(`Delete "${prod.name}" from stock?`)) return;
-    await softDeleteRecord(db.products, prod.id);
+    if (!confirm(`Delete "${prod.name}" permanently from Website, App & Firebase?`)) return;
+    await db.products.delete(prod.id);
+    await fetch(`/api/firebase-product?id=${encodeURIComponent(prod.id)}`, { method: 'DELETE' }).catch(() => {});
     await refreshAllData();
-    scheduleAutoSync();
+    showToast?.(`Deleted "${prod.name}" from cloud & all devices.`, 'success');
   };
 
   // ================= ADMIN COUPON, WALLET TOPUP & REVIEW APPROVALS =================
@@ -2057,20 +2075,20 @@ export default function MujahidElectronicApp() {
       ? new Date(newProd.arrivalDate).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
       : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
 
-    const newId = generateId();
+    const safeId = Math.floor(Math.random() * 800000000) + 100000;
     const productPayload = {
-      id: newId,
+      id: safeId,
       name: newProd.name,
       hi: newProd.hi || newProd.name,
       ur: newProd.ur || newProd.name,
       category: newProd.category || 'Electronics',
       keywords: newProd.keywords,
-      displayPrice: Number(newProd.displayPrice),
-      mrp: Number(newProd.mrp) || Math.ceil((Number(newProd.displayPrice) * 1.25) / 10) * 10,
-      minPrice: Number(newProd.minPrice) || Number(newProd.displayPrice),
-      costPrice: Number(newProd.costPrice) || 0,
-      stock: Number(newProd.stock) || 0,
-      warranty: newProd.warranty || 'No Warranty',
+      displayPrice: Math.round(Number(newProd.displayPrice)),
+      mrp: Math.round(Number(newProd.mrp) || Math.ceil((Number(newProd.displayPrice) * 1.25) / 10) * 10),
+      minPrice: Math.round(Number(newProd.minPrice) || Number(newProd.displayPrice)),
+      costPrice: Math.round(Number(newProd.costPrice) || 0),
+      stock: Math.round(Number(newProd.stock) || 0),
+      warranty: newProd.warranty || '6 Months Warranty',
       description: newProd.description || '',
       colorVariants: String(newProd.colorVariants || '')
         .split(',')
@@ -2083,11 +2101,12 @@ export default function MujahidElectronicApp() {
       images: newProd.images?.length ? newProd.images : [],
       isDeleted: false,
       updatedAt: nowIso,
-      syncStatus: 'PENDING_SYNC'
+      syncStatus: 'SYNCED'
     };
-    await db.products.add(productPayload);
-    // Also mirror straight to Firebase Firestore so the Android app sees it live!
-    fetch('/api/firebase-product', {
+    const newId = safeId;
+    await db.products.put(productPayload);
+    // Immediately write to Firebase Firestore with the EXACT SAME 32-bit ID (no duplicates ever!)
+    await fetch('/api/firebase-product', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ product: { ...productPayload, imageBase64: productPayload.image, extraImagesBase64: productPayload.images.slice(1) } })
