@@ -8,7 +8,7 @@ export default function RefundPolicyPage() {
       <div className="rounded-2xl border border-blue-800/50 bg-[#0d1d3b] p-7 space-y-4">
         <h1 className="text-2xl font-black text-white">Refund &amp; Cancellation Policy</h1>
         <p className="text-sm leading-relaxed">
-          <strong>Cancellation:</strong> Orders can be cancelled before dispatch by contacting us on WhatsApp or phone at <strong>+91 8802572514</strong> / <strong>+91 8595431454</strong> with your Order ID.
+          <strong>Cancellation:</strong> Orders can be cancelled before dispatch by messaging us on <a href="https://wa.me/918802572514" target="_blank" rel="noreferrer" className="font-bold text-emerald-400 underline">WhatsApp Support</a> with your Order ID.
         </p>
         <p className="text-sm leading-relaxed">
           <strong>Returns &amp; Replacements:</strong> Damaged-in-transit or defective items must be reported within 48 hours of delivery with an unboxing video for replacement or refund approval.

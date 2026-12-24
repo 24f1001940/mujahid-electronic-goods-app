@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
           Online payments (UPI, Credit Card, Debit Card, ATM Card) are processed securely through encrypted payment gateways (Razorpay / UPI). We do not store card numbers, CVV codes, or UPI PINs on our servers.
         </p>
         <p className="text-sm leading-relaxed">
-          We never sell or rent your personal information to third parties. For privacy requests, contact us at <strong>+91 8802572514</strong> or <strong>+91 8595431454</strong>.
+          We never sell or rent your personal information to third parties. For privacy requests, contact us via <a href="https://wa.me/918802572514" target="_blank" rel="noreferrer" className="font-bold text-emerald-400 underline">WhatsApp Support</a>.
         </p>
         <Link href="/" className="inline-block pt-2 text-xs font-bold text-sky-400 hover:underline">← Back to Home</Link>
       </div>

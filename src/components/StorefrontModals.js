@@ -5,11 +5,51 @@ import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import {
   X, ShieldCheck, Star, Wallet, Gift, MapPin,
-  ChevronLeft, ChevronRight, User, CheckCircle2, Heart, Plus, Minus
+  ChevronLeft, ChevronRight, User, CheckCircle2, Heart, Plus, Minus, PlayCircle
 } from 'lucide-react';
 import { SHOP_CONFIG } from '@/lib/db';
 import SafeImage from '@/components/SafeImage';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import DeliveryTruckTracker from '@/components/DeliveryTruckTracker';
+
+function getYouTubeEmbedUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  const m = s.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i);
+  return m ? `https://www.youtube.com/embed/${m[1]}?rel=0` : '';
+}
+
+function ProductVideoBlock({ videoUrl, title }) {
+  const clean = String(videoUrl || '').trim();
+  if (!clean) return null;
+  const yt = getYouTubeEmbedUrl(clean);
+  if (yt) {
+    return (
+      <div className="rounded-2xl overflow-hidden border border-blue-500/35 bg-black">
+        <div className="px-3 py-2 bg-slate-900/90 flex items-center gap-2 text-xs font-bold text-sky-400">
+          <PlayCircle className="w-4 h-4" /> Product Short Video
+        </div>
+        <div className="aspect-video w-full">
+          <iframe
+            src={yt}
+            title={title || 'Product Video'}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="w-full h-full border-0"
+          />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-2xl overflow-hidden border border-blue-500/35 bg-black">
+      <div className="px-3 py-2 bg-slate-900/90 flex items-center gap-2 text-xs font-bold text-sky-400">
+        <PlayCircle className="w-4 h-4" /> Product Short Video
+      </div>
+      <video src={clean} controls playsInline preload="metadata" className="w-full max-h-72 bg-black" />
+    </div>
+  );
+}
 
 export function getPricingMeta(prod) {
   const price = Number(prod?.displayPrice) || 0;
@@ -172,7 +212,14 @@ export function ProductDetailModal({
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
                     <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
                   </span>
+                  {product.is99Store && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 font-black">
+                      🔥 ₹99 Store Deal (Orders ₹5,000+)
+                    </span>
+                  )}
                 </div>
+
+                {product.videoUrl && <ProductVideoBlock videoUrl={product.videoUrl} title={product.name} />}
 
                 {variants.length > 0 && (
                   <div className="space-y-1.5">
@@ -510,26 +557,16 @@ export function CustomerAuthWalletModal({
               <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
                 {customerOrders.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-8">No orders placed yet.</p>
-                ) : customerOrders.map((ord) => {
-                  const stepIdx = orderSteps.indexOf(ord.status || 'NEW');
-                  return (
+                ) : customerOrders.map((ord) => (
                     <div key={ord.id || ord.orderNo} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
                       <div className="flex justify-between items-center">
                         <span className="font-black text-blue-500">{ord.orderNo}</span>
                         <span className="font-black text-sm">₹{ord.total}</span>
                       </div>
                       <p className="text-slate-400 text-[11px]">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
-                      <div className="grid grid-cols-4 gap-1 pt-1">
-                        {orderSteps.map((st, idx) => (
-                          <div key={st} className="text-center">
-                            <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'}`} />
-                            <span className={`text-[9px] font-bold ${idx <= stepIdx ? 'text-blue-400' : 'text-slate-500'}`}>{st}</span>
-                          </div>
-                        ))}
-                      </div>
+                      <DeliveryTruckTracker status={ord.status || 'NEW'} />
                     </div>
-                  );
-                })}
+                ))}
               </div>
             )}
 

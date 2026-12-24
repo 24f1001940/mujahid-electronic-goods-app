@@ -5,7 +5,7 @@ import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConf
 import { cookies } from 'next/headers';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
-import { fetchFirestoreCollection, fetchFirestoreOrders, fetchFirestoreProductsPublic, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
+import { fetchFirestoreOrders, fetchFirestoreProductsPublic, fetchFirestoreStoreMeta, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -124,7 +124,7 @@ export async function GET(request) {
     });
     // Also merge live products from Firebase Cloud Firestore so products added on Android appear immediately on the website!
     const firestoreProducts = await fetchFirestoreProductsPublic();
-    const firestoreCategories = await fetchFirestoreCollection('categories');
+    const storeMeta = await fetchFirestoreStoreMeta();
     const mergedById = new Map();
     for (const p of supabaseProducts) {
       if (p?.id != null) mergedById.set(String(p.id), p);
@@ -194,7 +194,9 @@ export async function GET(request) {
         couponsSynced: !couponRes.error,
         qrsSynced: !qrRes.error,
         products,
-        categories: firestoreCategories.filter((c) => c && c.isActive !== false),
+        categories: storeMeta.categories,
+        combos: storeMeta.combos,
+        banners: storeMeta.banners,
         coupons,
         qrs,
         ...customerData

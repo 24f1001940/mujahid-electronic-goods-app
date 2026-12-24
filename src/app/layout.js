@@ -3,8 +3,8 @@ import './globals.css';
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Mujahid Electronic Goods | Ahuja, Dawat, Trimmers, Clocks & Watches',
-  description: 'Official storefront for Mujahid Electronic Goods, Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013. Mob: +91 8802572514 | +91 8595431454.',
+  title: 'Mujahid Electronic Goods',
+  description: 'Official storefront for Mujahid Electronic Goods, Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013. Contact us on WhatsApp.',
   manifest: '/manifest.json',
   icons: {
     icon: '/shop-logo.jpg',
@@ -19,7 +19,7 @@ export default function RootLayout({ children }) {
       <body className="min-h-screen flex flex-col antialiased" suppressHydrationWarning>
         <div className="flex-1">{children}</div>
 
-        {/* Global Razorpay-compliant Business Footer */}
+        {/* Global Footer — WhatsApp-only customer support */}
         <footer className="mt-10 border-t border-blue-900/60 bg-[#040914] px-5 py-8 text-slate-300">
           <div className="mx-auto flex max-w-6xl flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="max-w-md space-y-2">
@@ -30,9 +30,14 @@ export default function RootLayout({ children }) {
               <p className="text-xs leading-relaxed text-slate-400">
                 Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013
               </p>
-              <p className="text-xs font-bold text-sky-400">
-                Mob: +91 8802572514 | +91 8595431454
-              </p>
+              <a
+                href="https://wa.me/918802572514?text=Assalamu%20Alaikum%2C%20I%20have%20an%20inquiry%20about%20Mujahid%20Electronic%20Goods."
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-600/30 transition"
+              >
+                💬 Contact on WhatsApp
+              </a>
             </div>
 
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-sky-300">

@@ -25,45 +25,28 @@ function fromFirestoreValue(val) {
 
 function docToObject(doc) {
   const fields = doc?.fields || {};
+  const parts = String(doc?.name || '').split('/');
+  const docId = parts.length > 0 ? parts[parts.length - 1] : '';
   // Android app stores full JSON inside fields.payload.stringValue
   if (typeof fields?.payload?.stringValue === 'string') {
     try {
       const parsed = JSON.parse(fields.payload.stringValue);
-      if (parsed && typeof parsed === 'object') return parsed;
+      if (parsed && typeof parsed === 'object') {
+        return { ...parsed, _docId: docId };
+      }
     } catch {
       // Fall through to raw field parsing
     }
   }
-  const obj = {};
+  const obj = { _docId: docId };
   for (const [k, v] of Object.entries(fields)) {
     obj[k] = fromFirestoreValue(v);
   }
-  const parts = String(doc?.name || '').split('/');
-  if (!obj.id && parts.length > 0) {
-    const tail = parts[parts.length - 1];
-    const num = Number(tail);
-    obj.id = Number.isFinite(num) && num > 0 ? num : tail;
+  if (!obj.id && docId) {
+    const num = Number(docId);
+    obj.id = Number.isFinite(num) && num > 0 ? num : docId;
   }
   return obj;
-}
-
-function toFirestoreValue(val) {
-  if (val === null || val === undefined) return { nullValue: null };
-  if (typeof val === 'boolean') return { booleanValue: val };
-  if (typeof val === 'number') {
-    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
-  }
-  if (Array.isArray(val)) {
-    return { arrayValue: { values: val.map(toFirestoreValue) } };
-  }
-  if (typeof val === 'object') {
-    const fields = {};
-    for (const [k, v] of Object.entries(val)) {
-      if (v !== undefined) fields[k] = toFirestoreValue(v);
-    }
-    return { mapValue: { fields } };
-  }
-  return { stringValue: String(val) };
 }
 
 export async function fetchFirestoreCollection(collectionName) {
@@ -77,6 +60,88 @@ export async function fetchFirestoreCollection(collectionName) {
     return (data.documents || []).map(docToObject);
   } catch {
     return [];
+  }
+}
+
+export async function fetchFirestoreStoreMeta() {
+  const docs = await fetchFirestoreCollection('categories');
+  const categories = [];
+  const combos = [];
+  const banners = [];
+  for (const d of docs) {
+    if (!d) continue;
+    const docId = String(d._docId || '');
+    const recType = String(d.recordType || '').toUpperCase();
+    if (recType === 'COMBO' || docId.startsWith('combo_')) {
+      combos.push({
+        id: Number(d.id) || 0,
+        title: String(d.title || d.name || ''),
+        description: String(d.description || ''),
+        badge: String(d.badge || 'COMBO'),
+        itemsSummary: String(d.itemsSummary || ''),
+        comboPrice: Number(d.comboPrice) || 0,
+        mrp: Number(d.mrp) || Number(d.comboPrice) || 0,
+        imageBase64: String(d.imageBase64 || d.image || ''),
+        comboActive: d.comboActive !== false,
+        updatedAt: String(d.updatedAt || '')
+      });
+    } else if (recType === 'BANNER' || docId.startsWith('banner_')) {
+      banners.push({
+        id: Number(d.id) || 0,
+        title: String(d.title || d.name || ''),
+        subtitle: String(d.subtitle || ''),
+        badge: String(d.badge || 'FEATURED'),
+        imageBase64: String(d.imageBase64 || d.image || ''),
+        targetQuery: String(d.targetQuery || ''),
+        sortOrder: Number(d.sortOrder) || Number(d.id) || 0,
+        bannerActive: d.bannerActive !== false,
+        updatedAt: String(d.updatedAt || '')
+      });
+    } else if (d.isActive !== false && d.name) {
+      categories.push({
+        id: Number(d.id) || 0,
+        name: String(d.name || ''),
+        iconKey: String(d.iconKey || 'devices'),
+        imageBase64: String(d.imageBase64 || d.image || ''),
+        subCategories: Array.isArray(d.subCategories)
+          ? d.subCategories.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim())
+          : [],
+        sortOrder: Number(d.sortOrder) || Number(d.id) || 0,
+        isActive: d.isActive !== false
+      });
+    }
+  }
+  categories.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  combos.sort((a, b) => b.id - a.id);
+  banners.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  return { categories, combos, banners };
+}
+
+export async function upsertFirestoreMetaDoc(docId, payloadObj) {
+  try {
+    const updatedAt = payloadObj.updatedAt || new Date().toISOString();
+    const res = await fetch(`${FIRESTORE_BASE}/categories/${encodeURIComponent(docId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          payload: { stringValue: JSON.stringify({ ...payloadObj, updatedAt }) },
+          updatedAt: { stringValue: updatedAt }
+        }
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteFirestoreMetaDoc(docId) {
+  try {
+    const res = await fetch(`${FIRESTORE_BASE}/categories/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -104,6 +169,7 @@ export async function fetchFirestoreProductsPublic() {
         ur: String(p.ur || p.name || ''),
         brand: String(p.brand || 'Mujahid'),
         category: String(p.category || 'Audio & Electronics'),
+        subCategory: String(p.subCategory || p.brand || ''),
         keywords: String(p.keywords || `${p.name || ''} ${p.brand || ''} ${p.category || ''}`),
         displayPrice: Number(p.displayPrice) || 0,
         mrp: Number(p.mrp) || Number(p.displayPrice) || 0,
@@ -114,6 +180,8 @@ export async function fetchFirestoreProductsPublic() {
         image: primaryImg,
         images: Array.from(new Set(allImgs)).slice(0, 8),
         colorVariants: Array.isArray(p.colorVariants) ? p.colorVariants : [],
+        is99Store: Boolean(p.is99Store),
+        videoUrl: String(p.videoUrl || ''),
         rating: Number(p.rating) || 4.6,
         featured: Boolean(p.featured),
         arrivalDateKey: String(p.arrivalDateKey || ''),

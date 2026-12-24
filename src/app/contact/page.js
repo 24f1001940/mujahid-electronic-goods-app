@@ -15,7 +15,7 @@ export default function ContactPage() {
         </div>
         <div className="space-y-2 text-sm">
           <p><strong>Address:</strong> Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013</p>
-          <p><strong>Mobile / WhatsApp:</strong> +91 8802572514 | +91 8595431454</p>
+          <p><strong>Support:</strong> WhatsApp Chat Only (tap below to message us)</p>
           <p><strong>Products:</strong> Original Ahuja &amp; Dawat PA Systems, Trimmers, Wall Clocks, Watches &amp; Audio Gear</p>
           <p><strong>Online Payments:</strong> UPI, Credit Card, Debit Card &amp; ATM Card via Razorpay</p>
         </div>

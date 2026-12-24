@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
-import { fetchFirestoreCollection } from '@/lib/server/firebaseSync';
-
-const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'mujahid-electronic-goods';
-const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+import { deleteFirestoreMetaDoc, fetchFirestoreStoreMeta, upsertFirestoreMetaDoc } from '@/lib/server/firebaseSync';
 
 export async function GET() {
-  const cats = await fetchFirestoreCollection('categories');
+  const meta = await fetchFirestoreStoreMeta();
   return NextResponse.json(
-    { success: true, categories: cats.filter((c) => c && c.isActive !== false) },
+    { success: true, categories: meta.categories },
     { headers: { 'Cache-Control': 'no-store' } }
   );
 }
@@ -27,24 +24,25 @@ export async function POST(request) {
   const id = Number(cat.id) && Number(cat.id) <= 2000000000
     ? Math.round(Number(cat.id))
     : Math.floor(Math.random() * 800000) + 10;
+  const subCategories = Array.isArray(cat.subCategories)
+    ? cat.subCategories.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim())
+    : String(cat.subCategories || '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
   const payload = {
     id,
+    recordType: 'CATEGORY',
     name: String(cat.name).trim(),
     iconKey: String(cat.iconKey || 'watch'),
+    imageBase64: String(cat.imageBase64 || ''),
+    subCategories: Array.from(new Set(subCategories)),
     sortOrder: Number(cat.sortOrder) || id,
-    isActive: cat.isActive !== false
+    isActive: cat.isActive !== false,
+    updatedAt: new Date().toISOString()
   };
-  const res = await fetch(`${FIRESTORE_BASE}/categories/cat_${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fields: {
-        payload: { stringValue: JSON.stringify(payload) },
-        updatedAt: { stringValue: new Date().toISOString() }
-      }
-    })
-  });
-  return NextResponse.json({ success: res.ok, category: payload }, { status: res.ok ? 200 : 500 });
+  const ok = await upsertFirestoreMetaDoc(`cat_${id}`, payload);
+  return NextResponse.json({ success: ok, category: payload }, { status: ok ? 200 : 500 });
 }
 
 export async function DELETE(request) {
@@ -57,6 +55,6 @@ export async function DELETE(request) {
   if (!id) {
     return NextResponse.json({ success: false, message: 'Missing id.' }, { status: 400 });
   }
-  const res = await fetch(`${FIRESTORE_BASE}/categories/cat_${id}`, { method: 'DELETE' });
-  return NextResponse.json({ success: res.ok }, { status: res.ok ? 200 : 500 });
+  const ok = await deleteFirestoreMetaDoc(`cat_${id}`);
+  return NextResponse.json({ success: ok }, { status: ok ? 200 : 500 });
 }

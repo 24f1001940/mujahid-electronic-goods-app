@@ -38,6 +38,14 @@ import {
 } from '@/components/StorefrontModals';
 import AnalyticsCharts from '@/components/AnalyticsCharts';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import DeliveryTruckTracker from '@/components/DeliveryTruckTracker';
+import {
+  CategoryHubView,
+  HomeBannerCarousel,
+  ComboOffersSection,
+  Store99Section,
+  AdminCombosBannersManager
+} from '@/components/StorefrontExtras';
 
 export default function MujahidElectronicApp() {
   // Navigation & Theme State
@@ -86,7 +94,13 @@ export default function MujahidElectronicApp() {
   const [publicCustomerName, setPublicCustomerName] = useState('');
   const [publicCustomerPhone, setPublicCustomerPhone] = useState('');
   const [liveCategories, setLiveCategories] = useState([]);
+  const [liveCombos, setLiveCombos] = useState([]);
+  const [liveBanners, setLiveBanners] = useState([]);
+  const [selectedSubCategory, setSelectedSubCategory] = useState('');
   const [newCatName, setNewCatName] = useState('');
+  const [newCatImage, setNewCatImage] = useState('');
+  const [newCatSubs, setNewCatSubs] = useState('');
+  const [editingCatId, setEditingCatId] = useState(null);
   const [publicCustomerAddress, setPublicCustomerAddress] = useState('');
   const [publicCustomerLat, setPublicCustomerLat] = useState(0);
   const [publicCustomerLng, setPublicCustomerLng] = useState(0);
@@ -146,9 +160,10 @@ export default function MujahidElectronicApp() {
 
   // Admin Forms
   const [newProd, setNewProd] = useState({
-    name: '', hi: '', ur: '', category: 'Portable PA & Mics', keywords: '',
+    name: '', hi: '', ur: '', brand: '', subCategory: '', category: 'Portable PA & Mics', keywords: '',
     displayPrice: '', mrp: '', minPrice: '', costPrice: '', stock: '',
-    warranty: '6 Months Warranty', description: '',
+    warranty: '6 Months Warranty', description: '', colorVariants: '',
+    is99Store: false, videoUrl: '',
     isLegacyStock: false, arrivalDate: '', image: '', images: []
   });
   const [newQr, setNewQr] = useState({ name: '', upiId: '', customQrImage: '' });
@@ -255,6 +270,12 @@ export default function MujahidElectronicApp() {
         if (Array.isArray(pubData.categories)) {
           setLiveCategories(pubData.categories);
         }
+        if (Array.isArray(pubData.combos)) {
+          setLiveCombos(pubData.combos);
+        }
+        if (Array.isArray(pubData.banners)) {
+          setLiveBanners(pubData.banners);
+        }
       }
       if (isAdminRef.current) {
         const ordRes = await fetch('/api/firebase-order', { cache: 'no-store' });
@@ -333,6 +354,9 @@ export default function MujahidElectronicApp() {
         if (pubData.success || pubData.productsSynced || pubData.couponsSynced || pubData.qrsSynced) {
           const resetApplied = await safeMergePublicData(pubData);
           if (resetApplied) clearClientDataAfterCloudReset();
+          if (Array.isArray(pubData.categories)) setLiveCategories(pubData.categories);
+          if (Array.isArray(pubData.combos)) setLiveCombos(pubData.combos);
+          if (Array.isArray(pubData.banners)) setLiveBanners(pubData.banners);
           await refreshAllData();
         }
       } catch (error) {
@@ -498,6 +522,16 @@ export default function MujahidElectronicApp() {
       ? products
       : products.filter(p => p.category === selectedCategory);
 
+    if (!isAdmin && selectedSubCategory) {
+      const subLow = selectedSubCategory.toLowerCase();
+      baseList = baseList.filter((p) => {
+        const b = String(p.subCategory || p.brand || '').toLowerCase();
+        const n = String(p.name || '').toLowerCase();
+        const k = String(p.keywords || '').toLowerCase();
+        return b.includes(subLow) || n.includes(subLow) || k.includes(subLow);
+      });
+    }
+
     if (!isAdmin && priceFilter !== 'ALL') {
       baseList = baseList.filter((p) => {
         const price = Number(p.displayPrice) || 0;
@@ -555,16 +589,70 @@ export default function MujahidElectronicApp() {
 
   const addToPublicCart = (prod) => {
     setPublicCart(prev => {
-      const exists = prev.find(i => i.id === prod.id);
-      if (exists) return prev.map(i => i.id === prod.id ? { ...i, qty: i.qty + 1 } : i);
-      return [...prev, { ...prod, qty: 1 }];
+      const exists = prev.find(i => i.id === prod.id && !i.is99StoreItem && !i.isCombo);
+      if (exists) return prev.map(i => (i.id === prod.id && !i.is99StoreItem && !i.isCombo) ? { ...i, qty: i.qty + 1 } : i);
+      return [...prev, { ...prod, qty: 1, is99StoreItem: false, isCombo: false }];
     });
   };
 
-  const updatePublicCartQty = (productId, delta) => {
+  const add99ItemToCart = (prod) => {
+    const regSub = publicCart.filter((i) => !i.is99StoreItem).reduce((s, i) => s + i.qty * i.displayPrice, 0);
+    if (regSub < 5000) {
+      showToast(`Add ₹${5000 - regSub} more in regular items to unlock the ₹99 Store!`, 'info');
+      return;
+    }
+    const cartKey = `99_${prod.id}`;
+    setPublicCart((prev) => {
+      const exists = prev.find((i) => i.cartKey === cartKey);
+      if (exists) return prev.map((i) => i.cartKey === cartKey ? { ...i, qty: i.qty + 1 } : i);
+      return [
+        ...prev,
+        {
+          ...prod,
+          id: prod.id,
+          cartKey,
+          name: `${prod.name} (₹99 Store)`,
+          displayPrice: 99,
+          qty: 1,
+          is99StoreItem: true,
+          isCombo: false
+        }
+      ];
+    });
+    showToast(`Added ${prod.name} for ₹99!`, 'success');
+  };
+
+  const addComboToCart = (combo) => {
+    const cartKey = `combo_${combo.id}`;
+    const comboItemId = 900000 + (Number(combo.id) || 1);
+    setPublicCart((prev) => {
+      const exists = prev.find((i) => i.cartKey === cartKey);
+      if (exists) return prev.map((i) => i.cartKey === cartKey ? { ...i, qty: i.qty + 1 } : i);
+      return [
+        ...prev,
+        {
+          id: comboItemId,
+          cartKey,
+          name: `${combo.title} (${combo.badge || 'Combo'})`,
+          displayPrice: Number(combo.comboPrice) || 0,
+          mrp: Number(combo.mrp) || Number(combo.comboPrice) || 0,
+          image: combo.imageBase64 || '/shop-logo.jpg',
+          qty: 1,
+          isCombo: true,
+          is99StoreItem: false
+        }
+      ];
+    });
+    showToast(`Added combo "${combo.title}" to cart!`, 'success');
+  };
+
+  const updatePublicCartQty = (productId, delta, cartKey = null) => {
     setPublicCart((prev) =>
       prev
-        .map((item) => (item.id === productId ? { ...item, qty: item.qty + delta } : item))
+        .map((item) => {
+          const hit = cartKey ? item.cartKey === cartKey : (!item.cartKey && item.id === productId);
+          return hit ? { ...item, qty: item.qty + delta } : item;
+        })
         .filter((item) => item.qty > 0)
     );
   };
@@ -846,7 +934,14 @@ export default function MujahidElectronicApp() {
   };
 
   // ================= PUBLIC CART CALCULATIONS & UPI-ONLY ORDER =================
-  const publicCartSubtotal = publicCart.reduce((sum, i) => sum + i.qty * i.displayPrice, 0);
+  const regularCartSubtotal = publicCart
+    .filter((i) => !i.is99StoreItem)
+    .reduce((sum, i) => sum + i.qty * i.displayPrice, 0);
+  const store99Unlocked = regularCartSubtotal >= 5000;
+  const publicCartSubtotal = publicCart.reduce(
+    (sum, i) => sum + i.qty * (i.is99StoreItem ? 99 : i.displayPrice),
+    0
+  );
 
   const couponDiscount = useMemo(() => {
     if (!appliedCoupon) return 0;
@@ -963,6 +1058,10 @@ export default function MujahidElectronicApp() {
     const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
     if (!finalName || cleanPhone.length !== 10) {
       return alert('Please enter your Name and a valid 10-digit Mobile Number to place the order.');
+    }
+    const has99Items = publicCart.some((i) => i.is99StoreItem);
+    if (has99Items && !store99Unlocked) {
+      return alert(`₹99 Store items require ₹5,000+ in regular items. Add ₹${5000 - regularCartSubtotal} more or remove ₹99 items.`);
     }
     if (publicCartFinalTotal <= 0) {
       await finalizePaidOrder({ paymentMethod: 'WALLET_FULL', paymentRef: 'WALLET', paymentVerified: true });
@@ -1158,6 +1257,8 @@ export default function MujahidElectronicApp() {
       name: editingProduct.name.trim() || existing.name,
       hi: String(editingProduct.hi || '').trim() || editingProduct.name.trim() || existing.name,
       ur: String(editingProduct.ur || '').trim() || editingProduct.name.trim() || existing.name,
+      brand: String(editingProduct.brand || '').trim() || existing?.brand || 'Mujahid',
+      subCategory: String(editingProduct.subCategory || editingProduct.brand || '').trim(),
       category: editingProduct.category.trim() || existing.category,
       keywords: editingProduct.keywords || '',
       displayPrice: nextDisplayPrice,
@@ -1167,6 +1268,8 @@ export default function MujahidElectronicApp() {
       stock: nextStock,
       warranty: editingProduct.warranty.trim() || 'Standard Warranty',
       description: editingProduct.description || '',
+      is99Store: Boolean(editingProduct.is99Store),
+      videoUrl: String(editingProduct.videoUrl || '').trim(),
       updatedAt: now,
       syncStatus: 'SYNCED'
     };
@@ -2081,6 +2184,8 @@ export default function MujahidElectronicApp() {
       name: newProd.name,
       hi: newProd.hi || newProd.name,
       ur: newProd.ur || newProd.name,
+      brand: String(newProd.brand || '').trim() || 'Mujahid',
+      subCategory: String(newProd.subCategory || newProd.brand || '').trim(),
       category: newProd.category || 'Electronics',
       keywords: newProd.keywords,
       displayPrice: Math.round(Number(newProd.displayPrice)),
@@ -2090,6 +2195,8 @@ export default function MujahidElectronicApp() {
       stock: Math.round(Number(newProd.stock) || 0),
       warranty: newProd.warranty || '6 Months Warranty',
       description: newProd.description || '',
+      is99Store: Boolean(newProd.is99Store),
+      videoUrl: String(newProd.videoUrl || '').trim(),
       colorVariants: String(newProd.colorVariants || '')
         .split(',')
         .map((c) => c.trim())
@@ -2127,9 +2234,10 @@ export default function MujahidElectronicApp() {
     });
 
     setNewProd({
-      name: '', hi: '', ur: '', category: 'Portable PA & Mics', keywords: '',
+      name: '', hi: '', ur: '', brand: '', subCategory: '', category: 'Portable PA & Mics', keywords: '',
       displayPrice: '', mrp: '', minPrice: '', costPrice: '', stock: '',
-      warranty: '6 Months Warranty', description: '', isLegacyStock: false, arrivalDate: '', image: '', images: []
+      warranty: '6 Months Warranty', description: '', colorVariants: '',
+      is99Store: false, videoUrl: '', isLegacyStock: false, arrivalDate: '', image: '', images: []
     });
     await refreshAllData();
     scheduleAutoSync();
@@ -2267,6 +2375,14 @@ export default function MujahidElectronicApp() {
                 }`}
               >
                 <Store className="w-3.5 h-3.5" /> Catalog
+              </button>
+              <button
+                onClick={() => setPublicSection('categories')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  publicSection === 'categories' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" /> Categories
               </button>
               <button
                 onClick={() => setPublicSection('track')}
@@ -2413,12 +2529,18 @@ export default function MujahidElectronicApp() {
 
                   {/* Category Pills */}
                   <div className="catalog-categories flex items-center gap-2 overflow-x-auto pb-0.5">
+                    <button
+                      onClick={() => setPublicSection('categories')}
+                      className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 hover:bg-cyan-500 hover:text-slate-950 flex items-center gap-1"
+                    >
+                      <Layers className="w-3 h-3" /> All Categories
+                    </button>
                     {categories.map((cat) => (
                       <button
                         key={cat}
-                        onClick={() => setSelectedCategory(cat)}
+                        onClick={() => { setSelectedCategory(cat); setSelectedSubCategory(''); }}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                          selectedCategory === cat
+                          selectedCategory === cat && !selectedSubCategory
                             ? 'bg-blue-600 text-white shadow'
                             : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                         }`}
@@ -2426,8 +2548,43 @@ export default function MujahidElectronicApp() {
                         {cat}
                       </button>
                     ))}
+                    {selectedSubCategory && (
+                      <button
+                        onClick={() => setSelectedSubCategory('')}
+                        className="px-3 py-1.5 rounded-full text-xs font-black whitespace-nowrap bg-amber-400 text-slate-950 cursor-pointer flex items-center gap-1"
+                      >
+                        {selectedSubCategory} ✕
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {/* Dynamic Carousel, Combos & ₹99 Store (hidden while searching) */}
+                {!searchQuery.trim() && (
+                  <div className="space-y-5">
+                    <HomeBannerCarousel
+                      banners={liveBanners}
+                      onExplore={(target) => {
+                        if (target === '__COMBOS__') {
+                          document.getElementById('combos-section')?.scrollIntoView({ behavior: 'smooth' });
+                        } else if (target === '__99STORE__') {
+                          document.getElementById('store99-section')?.scrollIntoView({ behavior: 'smooth' });
+                        } else if (target) {
+                          setSearchQuery(target);
+                          setSelectedCategory('ALL');
+                          setSelectedSubCategory('');
+                        }
+                      }}
+                    />
+                    <ComboOffersSection combos={liveCombos} onAddCombo={addComboToCart} />
+                    <Store99Section
+                      products={products}
+                      regularSubtotal={regularCartSubtotal}
+                      onAdd99Item={add99ItemToCart}
+                      onOpenProduct={(p) => setSelectedProduct(p)}
+                    />
+                  </div>
+                )}
 
                 {/* Google Maps ₹50 Wallet Promo Banner */}
                 <div className="rounded-2xl bg-gradient-to-r from-blue-800 via-sky-800 to-slate-900 p-4 sm:p-5 text-white shadow-lg flex flex-wrap items-center justify-between gap-3 border border-blue-500/20">
@@ -2634,14 +2791,7 @@ export default function MujahidElectronicApp() {
                                   <span className="font-black">₹{ord.total}</span>
                                 </div>
                                 <p className="text-slate-400">{ord.items?.map(i => `${i.qty}x ${i.name}`).join(', ')}</p>
-                                <div className="grid grid-cols-4 gap-1.5 pt-1">
-                                  {orderSteps.map((st, idx) => (
-                                    <div key={st} className="text-center">
-                                      <div className={`h-1.5 rounded-full mb-1 ${idx <= stepIdx ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                                      <span className={`text-[10px] font-bold ${idx <= stepIdx ? 'text-blue-400' : 'text-slate-500'}`}>{st}</span>
-                                    </div>
-                                  ))}
-                                </div>
+                                <DeliveryTruckTracker status={ord.status || 'NEW'} />
                               </div>
                             );
                           })}
@@ -2684,24 +2834,46 @@ export default function MujahidElectronicApp() {
               </div>
             )}
 
+            {/* PUBLIC SUB-VIEW A2: BIG-IMAGE CATEGORY HUB WITH SUB-CATEGORIES */}
+            {publicSection === 'categories' && (
+              <CategoryHubView
+                categories={liveCategories}
+                products={products}
+                onBack={() => setPublicSection('store')}
+                onSelectCategorySub={(catName, subName) => {
+                  setSelectedCategory(catName || 'ALL');
+                  setSelectedSubCategory(subName || '');
+                  setSearchQuery('');
+                  setPublicSection('store');
+                }}
+              />
+            )}
+
             {/* PUBLIC SUB-VIEW C: ABOUT SHOP */}
             {publicSection === 'about' && (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 animate-fade-in">
                 <div className="store-panel md:col-span-7 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-4">
                   <h2 className="text-2xl font-black">{SHOP_CONFIG.name}</h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Trusted electronics & audio equipment store at {SHOP_CONFIG.address}. Specialized in Ahuja amplifiers, PA systems, wireless mics, trimmers, watches, Ajanta clocks & original accessories.
+                    Trusted electronics & audio equipment store at {SHOP_CONFIG.address}. Specialized in original PA systems, wireless mics, trimmers, watches, clocks & accessories.
                   </p>
                 </div>
                 <div className="store-panel md:col-span-5 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-3 text-xs sm:text-sm">
                   <h3 className="text-lg font-black flex items-center gap-2"><Compass className="w-5 h-5 text-blue-500" /> Visit Us</h3>
                   <p><b>Address:</b> {SHOP_CONFIG.address}</p>
-                  <p><b>Phones:</b> {SHOP_CONFIG.phones.join(' , ')}</p>
+                  <a
+                    href={`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent('Assalamu Alaikum, I would like to contact Mujahid Electronic Goods.')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 mt-2"
+                  >
+                    💬 Chat on WhatsApp
+                  </a>
                   <a
                     href="https://www.google.com/maps/search/?api=1&query=Kanhaiya+Market+Hazrat+Nizamuddin+Delhi+110013"
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full bg-blue-600 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 mt-3"
+                    className="w-full bg-blue-600 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2"
                   >
                     <MapPin className="w-4 h-4" /> Open in Google Maps
                   </a>
@@ -2766,6 +2938,7 @@ export default function MujahidElectronicApp() {
                   { id: 'pos', label: 'POS Bill', icon: ShoppingCart },
                   { id: 'stock', label: `Stock (${products.length})`, icon: Package },
                   { id: 'categories', label: `Categories (${liveCategories.length})`, icon: Layers },
+                  { id: 'offers', label: `Offers & Banners`, icon: Tag },
                   { id: 'warranty', label: 'History', icon: History },
                   { id: 'orders', label: `Orders (${orders.filter(o => o.status === 'NEW').length})`, icon: ShoppingBag },
                   { id: 'khata', label: `Khata (${khataList.length})`, icon: BookOpen },
@@ -3247,6 +3420,15 @@ export default function MujahidElectronicApp() {
                     <input type="text" placeholder="Product Name" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <input type="text" placeholder="Category" value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <div className="grid grid-cols-2 gap-2">
+                      <input type="text" placeholder="Brand (e.g. Ahuja, Dawat)" value={newProd.brand || ''} onChange={(e) => setNewProd({ ...newProd, brand: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                      <input type="text" placeholder="Sub-Category (opt)" value={newProd.subCategory || ''} onChange={(e) => setNewProd({ ...newProd, subCategory: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    </div>
+                    <input type="text" placeholder="Product Short Video URL (YouTube/Shorts/MP4)" value={newProd.videoUrl || ''} onChange={(e) => setNewProd({ ...newProd, videoUrl: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
+                    <label className="flex items-center gap-2 text-xs font-bold text-amber-400 cursor-pointer pt-0.5">
+                      <input type="checkbox" checked={Boolean(newProd.is99Store)} onChange={(e) => setNewProd({ ...newProd, is99Store: e.target.checked })} className="w-4 h-4 accent-amber-400" />
+                      <span>Include in ₹99 Store (orders ₹5,000+)</span>
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
                       <input type="text" lang="hi" placeholder="Hindi Name (opt)" value={newProd.hi} onChange={(e) => setNewProd({ ...newProd, hi: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       <input type="text" lang="ur" dir="rtl" placeholder="Urdu Name (opt)" value={newProd.ur} onChange={(e) => setNewProd({ ...newProd, ur: e.target.value })} className="min-w-0 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
@@ -3623,61 +3805,142 @@ export default function MujahidElectronicApp() {
                 </div>
               )}
 
+              {adminTab === 'offers' && (
+                <AdminCombosBannersManager
+                  combos={liveCombos}
+                  banners={liveBanners}
+                  onRefresh={runCloudSync}
+                  showToast={showToast}
+                />
+              )}
+
               {adminTab === 'categories' && (
                 <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-fade-in">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-black text-base">Manage Categories ({liveCategories.length}) — Synced Live with Firebase</h3>
+                    <h3 className="font-black text-base">Manage Categories ({liveCategories.length}) — Images &amp; Sub-Categories</h3>
                   </div>
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
                       const clean = newCatName.trim();
                       if (!clean) return;
+                      const subs = newCatSubs.split(',').map((s) => s.trim()).filter(Boolean);
                       const res = await fetch('/api/firebase-category', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ category: { name: clean, iconKey: 'watch' } })
+                        body: JSON.stringify({
+                          category: {
+                            id: editingCatId || undefined,
+                            name: clean,
+                            iconKey: 'watch',
+                            imageBase64: newCatImage,
+                            subCategories: subs
+                          }
+                        })
                       });
                       const data = await res.json().catch(() => ({}));
                       if (res.ok && data.category) {
-                        setLiveCategories((prev) => [...prev, data.category]);
+                        setLiveCategories((prev) => {
+                          const exists = prev.some((c) => Number(c.id) === Number(data.category.id));
+                          return exists
+                            ? prev.map((c) => Number(c.id) === Number(data.category.id) ? data.category : c)
+                            : [...prev, data.category];
+                        });
+                        setEditingCatId(null);
                         setNewCatName('');
-                        showToast?.(`Added category "${clean}"!`, 'success');
+                        setNewCatImage('');
+                        setNewCatSubs('');
+                        showToast?.(`Saved category "${clean}"!`, 'success');
                       }
                     }}
-                    className="flex gap-2"
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs"
                   >
                     <input
                       value={newCatName}
                       onChange={(e) => setNewCatName(e.target.value)}
-                      placeholder="New Category Name (e.g. Watches, Microphones)"
-                      className="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs outline-none"
+                      placeholder="Category Name (e.g. Portable PA & Mics)"
+                      className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 outline-none"
                     />
-                    <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer">
-                      + Add Category
-                    </button>
+                    <input
+                      value={newCatSubs}
+                      onChange={(e) => setNewCatSubs(e.target.value)}
+                      placeholder="Sub-categories (e.g. Ahuja, Dawat, MZ)"
+                      className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 outline-none"
+                    />
+                    <label className="cursor-pointer px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-blue-400 font-bold flex items-center justify-center gap-1.5 border border-dashed border-blue-400/50">
+                      <Upload className="w-3.5 h-3.5" /> {newCatImage ? '✓ Image Ready' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const url = await compressImageFile(file, 640, 0.72);
+                            setNewCatImage(url);
+                          } catch (err) {
+                            showToast?.(err.message, 'error');
+                          }
+                        }}
+                      />
+                    </label>
+                    <div className="flex gap-1.5">
+                      <button type="submit" className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 rounded-xl cursor-pointer">
+                        {editingCatId ? 'Update' : '+ Add'}
+                      </button>
+                      {editingCatId && (
+                        <button
+                          type="button"
+                          onClick={() => { setEditingCatId(null); setNewCatName(''); setNewCatImage(''); setNewCatSubs(''); }}
+                          className="px-3 py-2 rounded-xl bg-slate-700 text-white font-bold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
                   </form>
                   {liveCategories.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">No categories synced yet — click Sync or add one above.</p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {liveCategories.map((cat) => (
-                        <div key={cat.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex items-center justify-between text-xs border border-slate-200 dark:border-slate-600">
-                          <div>
-                            <p className="font-bold">{cat.name}</p>
-                            <p className="text-[10px] text-slate-400">ID: {cat.id}</p>
+                        <div key={cat.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-700/40 flex items-center justify-between gap-2 text-xs border border-slate-200 dark:border-slate-600">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <SafeImage src={cat.imageBase64 || '/shop-logo.jpg'} alt={cat.name} className="w-12 h-12 rounded-xl bg-white object-contain shrink-0 border border-slate-500/30" />
+                            <div className="min-w-0">
+                              <p className="font-bold truncate">{cat.name}</p>
+                              <p className="text-[10px] text-sky-400 truncate">
+                                {Array.isArray(cat.subCategories) && cat.subCategories.length > 0 ? cat.subCategories.join(', ') : 'Auto sub-categories'}
+                              </p>
+                            </div>
                           </div>
-                          <button
-                            onClick={async () => {
-                              if (!confirm(`Delete category "${cat.name}"?`)) return;
-                              await fetch(`/api/firebase-category?id=${encodeURIComponent(cat.id)}`, { method: 'DELETE' });
-                              setLiveCategories((prev) => prev.filter((c) => c.id !== cat.id));
-                            }}
-                            aria-label={`Delete ${cat.name}`}
-                            className="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCatId(cat.id);
+                                setNewCatName(cat.name);
+                                setNewCatImage(cat.imageBase64 || '');
+                                setNewCatSubs((cat.subCategories || []).join(', '));
+                              }}
+                              className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 cursor-pointer"
+                            >
+                              ✏️
+                            </button>
+                            <button
+                              onClick={async () => {
+                                if (!confirm(`Delete category "${cat.name}"?`)) return;
+                                await fetch(`/api/firebase-category?id=${encodeURIComponent(cat.id)}`, { method: 'DELETE' });
+                                setLiveCategories((prev) => prev.filter((c) => c.id !== cat.id));
+                              }}
+                              aria-label={`Delete ${cat.name}`}
+                              className="p-1.5 rounded-lg bg-rose-500/20 text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -3736,19 +3999,46 @@ export default function MujahidElectronicApp() {
                 <p>{SHOP_CONFIG.address}</p>
               </div>
               <div className="flex flex-wrap gap-3">
-                {SHOP_CONFIG.phones.map((ph) => (
-                  <a key={ph} href={`tel:${ph.replace(/\s+/g, '')}`} className="hover:text-blue-400 font-semibold">{ph}</a>
-                ))}
+                <a
+                  href={`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent('Assalamu Alaikum, I need help with Mujahid Electronic Goods.')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 font-bold hover:bg-emerald-600/30"
+                >
+                  💬 Contact on WhatsApp
+                </a>
               </div>
             </div>
           </footer>
+
+          {/* FLOATING VIEW CART BAR WITH 2-3 PRODUCT THUMBNAILS */}
+          {publicCart.length > 0 && !showPublicCartModal && (
+            <button
+              type="button"
+              onClick={() => setShowPublicCartModal(true)}
+              className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-2xl border border-cyan-300/60 cursor-pointer transition active:scale-95"
+            >
+              <div className="flex -space-x-2.5">
+                {publicCart.slice(0, 3).map((item, idx) => (
+                  <div key={item.cartKey || `${item.id}_${idx}`} className="w-8 h-8 rounded-full bg-white border-2 border-blue-600 overflow-hidden shrink-0">
+                    <SafeImage src={item.image || '/shop-logo.jpg'} alt={item.name} className="w-full h-full object-contain" />
+                  </div>
+                ))}
+              </div>
+              <div className="text-left leading-tight">
+                <p className="text-xs font-black">View Cart</p>
+                <p className="text-[10px] text-blue-100">{publicCart.reduce((s, i) => s + i.qty, 0)} item(s) · ₹{publicCartFinalTotal}</p>
+              </div>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
 
           <nav aria-label="Mobile Navigation" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1 text-[10px] font-bold">
             <button onClick={() => setPublicSection('store')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'store' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
               <Store className="w-4 h-4" /> Shop
             </button>
-            <button onClick={() => setPublicSection('track')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'track' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
-              <Wrench className="w-4 h-4" /> Track
+            <button onClick={() => setPublicSection('categories')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'categories' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
+              <Layers className="w-4 h-4" /> Categories
             </button>
             <button onClick={() => setShowPublicCartModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-amber-400 relative">
               <ShoppingBag className="w-4 h-4" />
@@ -3757,8 +4047,8 @@ export default function MujahidElectronicApp() {
             <button onClick={() => setShowCustomerModal(true)} className="py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer text-cyan-400">
               <User className="w-4 h-4" /> Account
             </button>
-            <button onClick={() => setPublicSection('about')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'about' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
-              <Info className="w-4 h-4" /> About
+            <button onClick={() => setPublicSection('track')} className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${publicSection === 'track' ? 'text-blue-500 bg-blue-500/10' : 'text-slate-400'}`}>
+              <Wrench className="w-4 h-4" /> Track
             </button>
           </nav>
         </>
@@ -3914,6 +4204,24 @@ export default function MujahidElectronicApp() {
               <label className="text-[10px] text-slate-400 font-bold uppercase">Description</label>
               <textarea rows={2} value={editingProduct.description || ''} onChange={(e) => setEditingProduct({ ...editingProduct, description: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Brand</label>
+                <input value={editingProduct.brand || ''} onChange={(e) => setEditingProduct({ ...editingProduct, brand: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 font-bold uppercase">Sub-Category</label>
+                <input value={editingProduct.subCategory || ''} onChange={(e) => setEditingProduct({ ...editingProduct, subCategory: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 font-bold uppercase">Short Video URL (YouTube / MP4)</label>
+              <input value={editingProduct.videoUrl || ''} onChange={(e) => setEditingProduct({ ...editingProduct, videoUrl: e.target.value })} placeholder="https://youtube.com/shorts/... or .mp4" className="w-full mt-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800" />
+            </div>
+            <label className="flex items-center gap-2 font-bold text-amber-400 cursor-pointer">
+              <input type="checkbox" checked={Boolean(editingProduct.is99Store)} onChange={(e) => setEditingProduct({ ...editingProduct, is99Store: e.target.checked })} className="w-4 h-4 accent-amber-400" />
+              <span>Include in ₹99 Store (orders ₹5,000+)</span>
+            </label>
             <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl cursor-pointer">
               Save Product Changes
             </button>
@@ -3984,22 +4292,58 @@ export default function MujahidElectronicApp() {
 
             <div className="space-y-2 max-h-40 overflow-y-auto">
               {publicCart.map((item) => (
-                <div key={item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/50 flex justify-between items-center text-xs">
-                  <div>
-                    <p className="font-bold">{item.name}</p>
-                    <p className="text-slate-400">₹{item.displayPrice} each</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-600 rounded-lg px-1 py-0.5">
-                      <button onClick={() => updatePublicCartQty(item.id, -1)} className="p-0.5 text-red-400 cursor-pointer"><Minus className="w-3 h-3" /></button>
-                      <span className="font-black px-1">{item.qty}</span>
-                      <button onClick={() => updatePublicCartQty(item.id, 1)} className="p-0.5 text-blue-400 cursor-pointer"><Plus className="w-3 h-3" /></button>
+                <div key={item.cartKey || item.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/50 flex justify-between items-center text-xs gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <SafeImage src={item.image || '/shop-logo.jpg'} alt={item.name} className="w-10 h-10 rounded-lg bg-white object-contain shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">{item.name}</p>
+                      <p className="text-slate-400">₹{item.is99StoreItem ? 99 : item.displayPrice} each</p>
                     </div>
-                    <span className="font-black text-blue-500">₹{item.qty * item.displayPrice}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-600 rounded-lg px-1 py-0.5">
+                      <button onClick={() => updatePublicCartQty(item.id, -1, item.cartKey)} className="p-0.5 text-red-400 cursor-pointer"><Minus className="w-3 h-3" /></button>
+                      <span className="font-black px-1">{item.qty}</span>
+                      <button onClick={() => updatePublicCartQty(item.id, 1, item.cartKey)} className="p-0.5 text-blue-400 cursor-pointer"><Plus className="w-3 h-3" /></button>
+                    </div>
+                    <span className="font-black text-blue-500">₹{item.qty * (item.is99StoreItem ? 99 : item.displayPrice)}</span>
                   </div>
                 </div>
               ))}
             </div>
+
+            {/* More Products Cross-Sell inside Cart Modal */}
+            {products.filter((p) => !publicCart.some((c) => !c.isCombo && c.id === p.id) && p.available !== false).length > 0 && (
+              <div className="space-y-1.5 pt-1 border-t border-slate-700/60">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-black text-sky-400">More Products to Add</span>
+                  {!store99Unlocked && products.some((p) => p.is99Store) && (
+                    <span className="text-[10px] font-bold text-amber-400">₹{Math.max(0, 5000 - regularCartSubtotal)} left for ₹99 Store!</span>
+                  )}
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {products
+                    .filter((p) => !publicCart.some((c) => !c.isCombo && c.id === p.id) && p.available !== false)
+                    .slice(0, 8)
+                    .map((p) => (
+                      <div key={p.id} className="w-28 shrink-0 p-2 rounded-xl bg-slate-900/70 border border-slate-700 text-[10px] space-y-1">
+                        <SafeImage src={p.image} alt={p.name} className="w-full h-14 rounded-lg bg-white object-contain" />
+                        <p className="font-bold line-clamp-1">{p.name}</p>
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-blue-400">₹{p.is99Store && store99Unlocked ? 99 : p.displayPrice}</span>
+                          <button
+                            type="button"
+                            onClick={() => (p.is99Store && store99Unlocked ? add99ItemToCart(p) : addToPublicCart(p))}
+                            className="px-1.5 py-0.5 rounded bg-blue-600 text-white font-black cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex gap-2">
               <input
