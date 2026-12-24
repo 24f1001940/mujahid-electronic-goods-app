@@ -3809,6 +3809,7 @@ export default function MujahidElectronicApp() {
                 <AdminCombosBannersManager
                   combos={liveCombos}
                   banners={liveBanners}
+                  products={products}
                   onRefresh={runCloudSync}
                   showToast={showToast}
                 />
@@ -4282,7 +4283,23 @@ export default function MujahidElectronicApp() {
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-700 shadow-2xl space-y-3.5 my-auto">
             <div className="flex justify-between items-center border-b border-slate-700 pb-3">
               <h3 className="font-black text-lg flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-blue-500" /> Checkout & Payment</h3>
-              <button onClick={() => setShowPublicCartModal(false)} aria-label="Close checkout" className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+              <div className="flex items-center gap-2">
+                {publicCart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm('Clear all items from cart?')) {
+                        setPublicCart([]);
+                        setAppliedCoupon(null);
+                      }
+                    }}
+                    className="text-[11px] font-bold text-rose-400 hover:text-rose-300 px-2 py-1 rounded-lg bg-rose-500/10 cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+                <button onClick={() => setShowPublicCartModal(false)} aria-label="Close checkout" className="text-slate-400 cursor-pointer"><X className="w-5 h-5" /></button>
+              </div>
             </div>
 
             {publicCart.length === 0 ? (
@@ -4300,13 +4317,21 @@ export default function MujahidElectronicApp() {
                       <p className="text-slate-400">₹{item.is99StoreItem ? 99 : item.displayPrice} each</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-600 rounded-lg px-1 py-0.5">
                       <button onClick={() => updatePublicCartQty(item.id, -1, item.cartKey)} className="p-0.5 text-red-400 cursor-pointer"><Minus className="w-3 h-3" /></button>
                       <span className="font-black px-1">{item.qty}</span>
                       <button onClick={() => updatePublicCartQty(item.id, 1, item.cartKey)} className="p-0.5 text-blue-400 cursor-pointer"><Plus className="w-3 h-3" /></button>
                     </div>
-                    <span className="font-black text-blue-500">₹{item.qty * (item.is99StoreItem ? 99 : item.displayPrice)}</span>
+                    <span className="font-black text-blue-500 min-w-[44px] text-right">₹{item.qty * (item.is99StoreItem ? 99 : item.displayPrice)}</span>
+                    <button
+                      type="button"
+                      onClick={() => updatePublicCartQty(item.id, -item.qty, item.cartKey)}
+                      aria-label={`Remove ${item.name} from cart`}
+                      className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}

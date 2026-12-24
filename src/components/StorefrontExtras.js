@@ -296,10 +296,58 @@ export function Store99Section({ products, regularSubtotal, onAdd99Item, onOpenP
   );
 }
 
-export function AdminCombosBannersManager({ combos, banners, onRefresh, showToast }) {
+export function AdminCombosBannersManager({ combos, banners, products = [], onRefresh, showToast }) {
   const [comboForm, setComboForm] = useState({ id: null, title: '', badge: 'COMBO OFFER', itemsSummary: '', description: '', comboPrice: '', mrp: '', imageBase64: '', comboActive: true });
+  const [comboPicked, setComboPicked] = useState({}); // { [prodId]: qty }
+  const [comboProdSearch, setComboProdSearch] = useState('');
+
   const [bannerForm, setBannerForm] = useState({ id: null, title: '', subtitle: '', badge: 'FEATURED', targetQuery: '', sortOrder: 1, imageBase64: '', bannerActive: true });
+  const [bannerProdSearch, setBannerProdSearch] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const visibleProducts = (products || []).filter((p) => p && p.name);
+  const filteredComboProds = visibleProducts.filter((p) =>
+    !comboProdSearch.trim() || p.name.toLowerCase().includes(comboProdSearch.trim().toLowerCase()) || String(p.brand || '').toLowerCase().includes(comboProdSearch.trim().toLowerCase())
+  );
+  const filteredBannerProds = visibleProducts.filter((p) =>
+    !bannerProdSearch.trim() || p.name.toLowerCase().includes(bannerProdSearch.trim().toLowerCase()) || String(p.brand || '').toLowerCase().includes(bannerProdSearch.trim().toLowerCase())
+  );
+
+  const toggleComboProduct = (prod, delta = 0) => {
+    setComboPicked((prev) => {
+      const next = { ...prev };
+      const cur = Number(next[prod.id]) || 0;
+      const updated = delta === 0 ? (cur > 0 ? 0 : 1) : cur + delta;
+      if (updated <= 0) delete next[prod.id];
+      else next[prod.id] = updated;
+
+      const selectedList = visibleProducts
+        .filter((p) => (next[p.id] || 0) > 0)
+        .map((p) => ({ prod: p, qty: next[p.id] }));
+      const summary = selectedList.map(({ prod: p, qty }) => `${qty}x ${p.name}`).join(', ');
+      const mrpSum = selectedList.reduce((s, { prod: p, qty }) => s + (Number(p.displayPrice) || 0) * qty, 0);
+      const firstImg = selectedList.find(({ prod: p }) => p.image)?.prod?.image || '';
+      setComboForm((f) => ({
+        ...f,
+        itemsSummary: summary,
+        mrp: mrpSum > 0 ? String(mrpSum) : f.mrp,
+        comboPrice: f.comboPrice || (mrpSum > 0 ? String(Math.round(mrpSum * 0.9)) : ''),
+        imageBase64: f.imageBase64 || firstImg
+      }));
+      return next;
+    });
+  };
+
+  const pickProductForBanner = (prod) => {
+    setBannerForm((f) => ({
+      ...f,
+      title: prod.name,
+      subtitle: `Special Price ₹${prod.displayPrice}${prod.mrp > prod.displayPrice ? ` (MRP ₹${prod.mrp})` : ''} · Tap to explore`,
+      targetQuery: prod.name,
+      imageBase64: prod.image || f.imageBase64
+    }));
+    showToast?.(`Filled banner from "${prod.name}"`, 'info');
+  };
 
   const saveMeta = async (type, item) => {
     setSaving(true);
@@ -338,9 +386,58 @@ export function AdminCombosBannersManager({ combos, banners, onRefresh, showToas
             if (!comboForm.title.trim() || !comboForm.comboPrice) return alert('Enter title & combo price');
             await saveMeta('COMBO', comboForm);
             setComboForm({ id: null, title: '', badge: 'COMBO OFFER', itemsSummary: '', description: '', comboPrice: '', mrp: '', imageBase64: '', comboActive: true });
+            setComboPicked({});
           }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs"
         >
+          {/* Product Picker with Images for Combo Offers */}
+          <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-slate-900/60 border border-slate-700 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-amber-300">Tap Products to Include in Combo ({Object.keys(comboPicked).length} selected)</span>
+              <input
+                value={comboProdSearch}
+                onChange={(e) => setComboProdSearch(e.target.value)}
+                placeholder="Search products..."
+                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-[11px] outline-none"
+              />
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {filteredComboProds.slice(0, 30).map((p) => {
+                const qty = comboPicked[p.id] || 0;
+                return (
+                  <div
+                    key={p.id}
+                    className={`w-28 shrink-0 p-2 rounded-xl border transition space-y-1 ${
+                      qty > 0 ? 'bg-amber-500/15 border-amber-400' : 'bg-slate-800 border-slate-700 hover:border-blue-400'
+                    }`}
+                  >
+                    <div onClick={() => toggleComboProduct(p, 0)} className="cursor-pointer space-y-1">
+                      <SafeImage src={p.image || '/shop-logo.jpg'} alt={p.name} className="w-full h-16 rounded-lg bg-white object-contain p-0.5" />
+                      <p className="text-[10px] font-bold line-clamp-1">{p.name}</p>
+                      <p className="text-[10px] text-sky-400 font-black">₹{p.displayPrice}</p>
+                    </div>
+                    {qty > 0 ? (
+                      <div className="flex items-center justify-between bg-slate-900 rounded-lg px-1 py-0.5 text-[10px] font-black">
+                        <button type="button" onClick={() => toggleComboProduct(p, -1)} className="px-1.5 text-rose-400 cursor-pointer">−</button>
+                        <span className="text-amber-300">{qty}x</span>
+                        <button type="button" onClick={() => toggleComboProduct(p, 1)} className="px-1.5 text-emerald-400 cursor-pointer">+</button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => toggleComboProduct(p, 0)} className="w-full py-0.5 rounded bg-blue-600/80 text-white text-[10px] font-bold cursor-pointer">
+                        + Select
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {comboForm.imageBase64 && (
+              <div className="flex items-center gap-2 text-[10px] text-emerald-300">
+                <SafeImage src={comboForm.imageBase64} alt="Combo preview" className="w-9 h-9 rounded bg-white object-contain" />
+                <span>Selected combo image ready (or upload a custom photo below)</span>
+              </div>
+            )}
+          </div>
           <input value={comboForm.title} onChange={(e) => setComboForm({ ...comboForm, title: e.target.value })} placeholder="Combo Title (e.g. Ahuja Carton 10 Pcs)" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
           <input value={comboForm.badge} onChange={(e) => setComboForm({ ...comboForm, badge: e.target.value })} placeholder="Badge (e.g. CARTON DEAL)" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
           <input value={comboForm.itemsSummary} onChange={(e) => setComboForm({ ...comboForm, itemsSummary: e.target.value })} placeholder="Included Items (e.g. 10x Mic + Bag)" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
@@ -404,6 +501,40 @@ export function AdminCombosBannersManager({ combos, banners, onRefresh, showToas
           }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs"
         >
+          {/* Product Picker with Images for Carousel Banners */}
+          <div className="sm:col-span-2 lg:col-span-3 p-3 rounded-xl bg-slate-900/60 border border-slate-700 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-sky-300">Tap a Product to Auto-Fill Banner Title, Target &amp; Photo</span>
+              <input
+                value={bannerProdSearch}
+                onChange={(e) => setBannerProdSearch(e.target.value)}
+                placeholder="Search products..."
+                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-[11px] outline-none"
+              />
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {filteredBannerProds.slice(0, 30).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => pickProductForBanner(p)}
+                  className={`w-28 shrink-0 p-2 rounded-xl border text-left transition cursor-pointer space-y-1 ${
+                    bannerForm.targetQuery === p.name ? 'bg-blue-600/20 border-cyan-400' : 'bg-slate-800 border-slate-700 hover:border-blue-400'
+                  }`}
+                >
+                  <SafeImage src={p.image || '/shop-logo.jpg'} alt={p.name} className="w-full h-16 rounded-lg bg-white object-contain p-0.5" />
+                  <p className="text-[10px] font-bold line-clamp-1">{p.name}</p>
+                  <p className="text-[10px] text-sky-400 font-black">₹{p.displayPrice}</p>
+                </button>
+              ))}
+            </div>
+            {bannerForm.imageBase64 && (
+              <div className="flex items-center gap-2 text-[10px] text-emerald-300">
+                <SafeImage src={bannerForm.imageBase64} alt="Banner preview" className="w-9 h-9 rounded bg-white object-contain" />
+                <span>Selected banner image ready (or upload a custom photo below)</span>
+              </div>
+            )}
+          </div>
           <input value={bannerForm.title} onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })} placeholder="Banner Title *" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
           <input value={bannerForm.subtitle} onChange={(e) => setBannerForm({ ...bannerForm, subtitle: e.target.value })} placeholder="Subtitle" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
           <input value={bannerForm.badge} onChange={(e) => setBannerForm({ ...bannerForm, badge: e.target.value })} placeholder="Badge (FEATURED / NEW DROP)" className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700" />
