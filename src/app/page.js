@@ -2527,27 +2527,35 @@ export default function MujahidElectronicApp() {
                     </select>
                   </div>
 
-                  {/* Category Pills */}
+                  {/* Category Pills with Real Product/Category Photos */}
                   <div className="catalog-categories flex items-center gap-2 overflow-x-auto pb-0.5">
                     <button
                       onClick={() => setPublicSection('categories')}
-                      className="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 hover:bg-cyan-500 hover:text-slate-950 flex items-center gap-1"
+                      className="pl-1.5 pr-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer bg-cyan-500/15 text-cyan-400 border border-cyan-500/35 hover:bg-cyan-500 hover:text-slate-950 flex items-center gap-1.5"
                     >
-                      <Layers className="w-3 h-3" /> All Categories
+                      <img src="/shop-logo.jpg" alt="All" className="w-6 h-6 rounded-full bg-white object-contain p-0.5" />
+                      All Categories
                     </button>
-                    {categories.map((cat) => (
-                      <button
-                        key={cat}
-                        onClick={() => { setSelectedCategory(cat); setSelectedSubCategory(''); }}
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                          selectedCategory === cat && !selectedSubCategory
-                            ? 'bg-blue-600 text-white shadow'
-                            : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
+                    {categories.map((cat) => {
+                      const catMeta = liveCategories.find((c) => String(c.name || '').toLowerCase() === String(cat).toLowerCase());
+                      const catImg = cat === 'ALL'
+                        ? '/shop-logo.jpg'
+                        : (catMeta?.imageBase64 || products.find((p) => String(p.category || '').toLowerCase() === String(cat).toLowerCase() && p.image)?.image || '/shop-logo.jpg');
+                      return (
+                        <button
+                          key={cat}
+                          onClick={() => { setSelectedCategory(cat); setSelectedSubCategory(''); }}
+                          className={`pl-1.5 pr-3.5 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
+                            selectedCategory === cat && !selectedSubCategory
+                              ? 'bg-blue-600 text-white shadow'
+                              : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <SafeImage src={catImg} alt={cat} className="w-6 h-6 rounded-full bg-white object-contain p-0.5 shrink-0" />
+                          {cat}
+                        </button>
+                      );
+                    })}
                     {selectedSubCategory && (
                       <button
                         onClick={() => setSelectedSubCategory('')}
