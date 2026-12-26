@@ -25,6 +25,7 @@ import {
   reloadDefaultShopData
 } from '@/lib/db';
 import { searchProducts } from '@/lib/productSearch';
+import { resolveSmartProductImage } from '@/lib/productImageMap';
 import { generateInvoicePDF } from '@/lib/pdfGenerator';
 import { syncDeviceWithCloud } from '@/lib/cloudSync';
 import { calculatePayment } from '@/lib/finance';
@@ -195,7 +196,12 @@ export default function MujahidElectronicApp() {
       db.stockMovements.reverse().toArray()
     ]);
     const activeQrs = q.filter((item) => !item.isDeleted);
-    setProducts(p.filter((item) => !item.isDeleted));
+    setProducts(
+      p.filter((item) => !item.isDeleted).map((item) => {
+        const smartImg = resolveSmartProductImage(item);
+        return smartImg !== item.image ? { ...item, image: smartImg } : item;
+      })
+    );
     setQrs(activeQrs);
     setCoupons(cp.filter((item) => !item.isDeleted));
     setKhataList(kh.filter((item) => !item.isDeleted && (Number(item.totalUdhaar) || 0) > 0));
@@ -323,7 +329,7 @@ export default function MujahidElectronicApp() {
     const t = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       runCloudSyncRef.current?.();
-    }, 2_500);
+    }, 45_000);
     return () => window.clearInterval(t);
   }, []);
 

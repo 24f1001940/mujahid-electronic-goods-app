@@ -1,4 +1,6 @@
 // src/lib/server/firebaseSync.js
+import { resolveSmartProductImage } from '@/lib/productImageMap';
+
 const FIREBASE_PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'mujahid-electronic-goods';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
@@ -154,14 +156,15 @@ export async function fetchFirestoreProductsPublic() {
       const galleryResImgs = Array.isArray(p.galleryRes)
         ? p.galleryRes.filter((x) => typeof x === 'string' && x.length > 0).map((x) => `/images/${x}.jpg`)
         : [];
-      const primaryImg = String(p.imageBase64 || p.image || resImg || '');
+      const rawPrimaryImg = String(p.imageBase64 || p.image || resImg || '');
+      const primaryImg = resolveSmartProductImage({ name: p.name, image: rawPrimaryImg });
       const allImgs = [
-        p.imageBase64 || p.image,
+        primaryImg,
         ...(Array.isArray(p.extraImagesBase64) ? p.extraImagesBase64 : []),
         resImg,
         ...galleryResImgs
       ]
-        .filter((x) => typeof x === 'string' && x.length > 0);
+        .filter((x) => typeof x === 'string' && x.length > 0 && x !== '/images/shop_banner.jpg');
       return {
         id: Number(p.id) || Date.now(),
         name: String(p.name || ''),
