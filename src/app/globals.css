@@ -11,18 +11,18 @@
 }
 
 .dark {
-  --bg-main: #050b16;
-  --text-main: #f5f8ff;
-  --surface: #101d33;
-  --surface-muted: #0b1426;
-  --border: #233a59;
+  --bg-main: #181a1f;
+  --text-main: #f3f4f6;
+  --surface: #23272f;
+  --surface-muted: #2c313c;
+  --border: #404856;
 }
 
 body {
   background-color: var(--bg-main);
   background-image:
-    radial-gradient(60rem 38rem at 8% -12%, rgba(29, 78, 216, 0.16), transparent 68%),
-    radial-gradient(48rem 34rem at 100% 20%, rgba(56, 189, 248, 0.10), transparent 70%);
+    radial-gradient(60rem 38rem at 8% -12%, rgba(59, 130, 246, 0.14), transparent 68%),
+    radial-gradient(48rem 34rem at 100% 20%, rgba(56, 189, 248, 0.08), transparent 70%);
   color: var(--text-main);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
@@ -127,7 +127,7 @@ textarea {
 .metric-card p,
 .metric-card span {
   display: block;
-  color: #8fa4bf;
+  color: #cbd5e1;
   font-size: 0.68rem;
   line-height: 1.25;
 }

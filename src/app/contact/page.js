@@ -24,9 +24,17 @@ export default function ContactPage() {
             href="https://wa.me/918802572514"
             target="_blank"
             rel="noreferrer"
-            className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
           >
-            Chat on WhatsApp
+            💬 Contact 1 (WhatsApp)
+          </a>
+          <a
+            href="https://wa.me/918595431454"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+          >
+            💬 Contact 2 (WhatsApp)
           </a>
           <Link href="/" className="rounded-xl border border-blue-700 px-4 py-2 text-xs font-bold text-sky-300 hover:bg-blue-900/40">
             ← Back to Home

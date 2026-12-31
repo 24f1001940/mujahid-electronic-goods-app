@@ -147,8 +147,27 @@ export async function deleteFirestoreMetaDoc(docId) {
   }
 }
 
+export async function fetchFirestoreProductsPublicWithStatus() {
+  try {
+    const res = await fetch(`${FIRESTORE_BASE}/products?pageSize=200`, {
+      method: 'GET',
+      cache: 'no-store'
+    });
+    if (!res.ok) return { ok: false, products: [] };
+    const data = await res.json().catch(() => ({}));
+    const docs = (data.documents || []).map(docToObject);
+    return { ok: true, products: mapFirestoreProducts(docs) };
+  } catch {
+    return { ok: false, products: [] };
+  }
+}
+
 export async function fetchFirestoreProductsPublic() {
   const docs = await fetchFirestoreCollection('products');
+  return mapFirestoreProducts(docs);
+}
+
+function mapFirestoreProducts(docs) {
   return docs
     .filter((p) => p && !p.isDeleted && p.isActive !== false && p.name)
     .map((p) => {
@@ -176,9 +195,11 @@ export async function fetchFirestoreProductsPublic() {
         keywords: String(p.keywords || `${p.name || ''} ${p.brand || ''} ${p.category || ''}`),
         displayPrice: Number(p.displayPrice) || 0,
         mrp: Number(p.mrp) || Number(p.displayPrice) || 0,
+        costPrice: Number(p.costPrice) || 0,
+        minPrice: Number(p.minPrice) || 0,
         stock: Number(p.stock) || 0,
         available: p.available !== false && (Number(p.stock) || 0) > 0,
-        warranty: String(p.warranty || '6 Months Warranty'),
+        warranty: String(p.warranty || '').trim(),
         description: String(p.description || ''),
         image: primaryImg,
         images: Array.from(new Set(allImgs)).slice(0, 8),

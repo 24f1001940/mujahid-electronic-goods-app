@@ -2,6 +2,7 @@ import { connection, NextResponse } from 'next/server';
 import { PUBLIC_INITIAL_PRODUCTS } from '@/lib/publicProducts';
 import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConfigured } from '@/lib/server/schemaManager';
+import { fetchFirestoreProductsPublicWithStatus } from '@/lib/server/firebaseSync';
 
 function publicImage(value) {
   if (typeof value !== 'string' || value.length > 300_000) return '/product-placeholder.svg';
@@ -37,6 +38,12 @@ function toPublicProduct(row) {
 export async function GET() {
   await connection();
   const headers = { 'Cache-Control': 'no-store' };
+  // Prefer Firebase Firestore as single source of truth so deleted items disappear immediately for customers!
+  const fsRes = await fetchFirestoreProductsPublicWithStatus();
+  if (fsRes.ok) {
+    const publicOnly = fsRes.products.map(({ costPrice: _c, minPrice: _m, ...pub }) => pub);
+    return NextResponse.json({ products: publicOnly, source: 'firebase-live', syncEpoch: 0 }, { headers });
+  }
   if (!isSharedDatabaseConfigured()) {
     return NextResponse.json({ products: PUBLIC_INITIAL_PRODUCTS, source: 'starter-catalog', syncEpoch: 0 }, { headers });
   }

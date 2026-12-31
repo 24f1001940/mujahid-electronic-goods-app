@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { fetchFirestoreProductsPublic, upsertFirestoreProduct } from '@/lib/server/firebaseSync';
+import { getAdminSupabase, isSharedDatabaseConfigured } from '@/lib/server/supabase';
 
 function toSafeIntId(raw) {
   const n = Number(raw);
@@ -64,10 +65,20 @@ export async function DELETE(request) {
     return NextResponse.json({ success: false, message: 'Missing product id.' }, { status: 400 });
   }
   const safeId = toSafeIntId(rawId);
-  // Delete both exact doc ID and normalized safeId doc ID in case a legacy 16-digit doc exists
-  await Promise.all([
+  // Delete from BOTH Firebase Firestore AND Supabase meg_products so deleted items NEVER resurrect!
+  const tasks = [
     fetch(`${FIRESTORE_BASE}/products/prod_${encodeURIComponent(rawId)}`, { method: 'DELETE' }).catch(() => null),
     fetch(`${FIRESTORE_BASE}/products/prod_${encodeURIComponent(safeId)}`, { method: 'DELETE' }).catch(() => null)
-  ]);
+  ];
+  if (isSharedDatabaseConfigured()) {
+    try {
+      const supabase = getAdminSupabase();
+      tasks.push(supabase.from('meg_products').delete().eq('id', safeId).catch?.(() => null));
+      if (String(rawId) !== String(safeId) && /^\d+$/.test(rawId)) {
+        tasks.push(supabase.from('meg_products').delete().eq('id', Number(rawId)).catch?.(() => null));
+      }
+    } catch {}
+  }
+  await Promise.all(tasks);
   return NextResponse.json({ success: true, deletedId: safeId }, { status: 200 });
 }

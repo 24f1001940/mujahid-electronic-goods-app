@@ -201,12 +201,28 @@ export async function safeMergePublicData(pubData) {
   }
 
   if (pubData.productsSynced && Array.isArray(pubData.products)) {
+    // Filter out recently deleted IDs (60s tombstone window) so an in-flight GET never resurrects a just-deleted product!
+    let recentlyDeleted = new Set();
+    if (typeof window !== 'undefined') {
+      try {
+        const rawDel = JSON.parse(localStorage.getItem('meg_deleted_prod_ids') || '{}');
+        const nowMs = Date.now();
+        const pruned = {};
+        for (const [k, ts] of Object.entries(rawDel)) {
+          if (nowMs - Number(ts) < 60_000) {
+            pruned[k] = ts;
+            recentlyDeleted.add(Number(k));
+          }
+        }
+        localStorage.setItem('meg_deleted_prod_ids', JSON.stringify(pruned));
+      } catch {}
+    }
     const existingProducts = await db.products.toArray();
     const existingMap = new Map(existingProducts.map((p) => [Number(p.id), p]));
-    const cloudIds = new Set(pubData.products.map((p) => Number(p.id)));
+    const incoming = pubData.products.filter((p) => p && p.id && !recentlyDeleted.has(Number(p.id)));
+    const cloudIds = new Set(incoming.map((p) => Number(p.id)));
 
-    const merged = pubData.products
-      .filter((p) => p && p.id)
+    const merged = incoming
       .map((cloudProd) => {
         const local = existingMap.get(Number(cloudProd.id));
         const cloudImage = typeof cloudProd.image === 'string' && cloudProd.image !== PRODUCT_IMAGE_FALLBACK
@@ -223,9 +239,9 @@ export async function safeMergePublicData(pubData) {
           images: Array.isArray(cloudProd.images) && cloudProd.images.length > 0
             ? cloudProd.images
             : (local?.images || []),
-          // Preserve private admin pricing fields if already present locally
-          costPrice: local?.costPrice ?? cloudProd.costPrice ?? 0,
-          minPrice: local?.minPrice ?? cloudProd.minPrice ?? cloudProd.displayPrice
+          // Prefer real cloud costPrice/minPrice when provided (admin), otherwise keep local!
+          costPrice: cloudProd.costPrice ?? local?.costPrice ?? 0,
+          minPrice: cloudProd.minPrice ?? local?.minPrice ?? cloudProd.displayPrice
         };
       });
 
@@ -234,12 +250,9 @@ export async function safeMergePublicData(pubData) {
     }
 
     // Strict cloud mirror reconciliation: remove ANY local product that no longer exists in Firestore!
-    // Prevents zombie deleted items (e.g. chiller2) and stale 16-digit duplicate IDs forever.
-    if (cloudIds.size > 0) {
-      for (const local of existingProducts) {
-        if (!cloudIds.has(Number(local.id)) && local.syncStatus !== 'PENDING_SYNC') {
-          await db.products.delete(local.id);
-        }
+    for (const local of existingProducts) {
+      if (recentlyDeleted.has(Number(local.id)) || (!cloudIds.has(Number(local.id)) && local.syncStatus !== 'PENDING_SYNC')) {
+        await db.products.delete(local.id);
       }
     }
   }

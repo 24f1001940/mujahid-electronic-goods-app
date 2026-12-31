@@ -5,7 +5,7 @@ import { ensureMegSchema, getCloudSyncState, isMissingTableError, isPostgresConf
 import { cookies } from 'next/headers';
 import { ADMIN_SESSION_COOKIE, verifyAdminSession } from '@/lib/auth';
 import { hashCustomerPassword, isCustomerPasswordHash, verifyCustomerPassword } from '@/lib/customerPassword';
-import { fetchFirestoreOrders, fetchFirestoreProductsPublic, fetchFirestoreStoreMeta, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
+import { fetchFirestoreOrders, fetchFirestoreProductsPublicWithStatus, fetchFirestoreStoreMeta, upsertFirestoreOrder } from '@/lib/server/firebaseSync';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -117,29 +117,28 @@ export async function GET(request) {
     if (couponRes.error) warnings.push(`meg_coupons: ${couponRes.error.message}`);
     if (qrRes.error) warnings.push(`meg_qrs: ${qrRes.error.message}`);
 
-    // Strip private costPrice/minPrice and pass soft-delete flags cleanly
-    const supabaseProducts = (prodRes.data || []).map((r) => {
-      const { costPrice: _cost, minPrice: _min, ...publicProd } = r.payload || {};
-      return publicProd;
-    });
-    // Also merge live products from Firebase Cloud Firestore so products added on Android appear immediately on the website!
-    const firestoreProducts = await fetchFirestoreProductsPublic();
+    // Check admin auth BEFORE returning private costPrice/minPrice
+    const cookieStore = await cookies();
+    const isAdminReq = verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value);
+
+    // Strip private costPrice/minPrice for public callers; keep for Admin profit calculations!
+    const supabaseProducts = (prodRes.data || [])
+      .filter((r) => r?.payload && !r.payload.isDeleted)
+      .map((r) => {
+        if (isAdminReq) return r.payload;
+        const { costPrice: _cost, minPrice: _min, ...publicProd } = r.payload || {};
+        return publicProd;
+      });
+    // Use Firebase Firestore as the SINGLE SOURCE OF TRUTH for products when reachable so deleted items NEVER resurrect!
+    const fsResult = await fetchFirestoreProductsPublicWithStatus();
+    const firestoreProducts = fsResult.products;
     const storeMeta = await fetchFirestoreStoreMeta();
-    const mergedById = new Map();
-    for (const p of supabaseProducts) {
-      if (p?.id != null) mergedById.set(String(p.id), p);
-    }
-    for (const fp of firestoreProducts) {
-      if (fp?.id != null) {
-        const existing = mergedById.get(String(fp.id));
-        const fpTs = Date.parse(fp.updatedAt || '') || 0;
-        const exTs = Date.parse(existing?.updatedAt || '') || 0;
-        if (!existing || fpTs >= exTs) {
-          mergedById.set(String(fp.id), fp);
-        }
-      }
-    }
-    const products = Array.from(mergedById.values());
+    const rawProducts = fsResult.ok ? firestoreProducts : supabaseProducts;
+    const products = rawProducts.map((p) => {
+      if (isAdminReq) return p;
+      const { costPrice: _cost, minPrice: _min, ...pub } = p;
+      return pub;
+    });
     const coupons = (couponRes.data || [])
       .map((r) => r.payload)
       .filter((c) => c && c.code);
@@ -162,8 +161,6 @@ export async function GET(request) {
     }
 
     // Use Firebase Firestore as the SINGLE SOURCE OF TRUTH for orders so stale Supabase test orders never resurrect!
-    const cookieStore = await cookies();
-    const isAdminReq = verifyAdminSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value);
     const lookupEmail = String(searchParams.get('email') || '').trim().toLowerCase();
     const firestoreOrders = await fetchFirestoreOrders();
     const visibleFirestoreOrders = firestoreOrders.filter((o) => {

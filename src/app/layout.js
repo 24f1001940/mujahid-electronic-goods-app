@@ -19,25 +19,35 @@ export default function RootLayout({ children }) {
       <body className="min-h-screen flex flex-col antialiased" suppressHydrationWarning>
         <div className="flex-1">{children}</div>
 
-        {/* Global Footer — WhatsApp-only customer support */}
-        <footer className="mt-10 border-t border-blue-900/60 bg-[#040914] px-5 py-8 text-slate-300">
+        {/* Single Global Footer — 2 WhatsApp Contacts (no phone numbers shown) */}
+        <footer className="mt-10 border-t border-slate-700 bg-[#1c1f26] px-5 py-8 text-slate-200">
           <div className="mx-auto flex max-w-6xl flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-            <div className="max-w-md space-y-2">
+            <div className="max-w-md space-y-2.5">
               <div className="flex items-center gap-3">
                 <img src="/shop-logo.jpg" alt="Mujahid Electronic Goods" className="h-10 w-10 rounded-xl bg-white p-0.5" />
                 <span className="text-lg font-black text-white">Mujahid Electronic Goods</span>
               </div>
-              <p className="text-xs leading-relaxed text-slate-400">
+              <p className="text-xs leading-relaxed text-slate-300">
                 Shop No. 2, 165, Kanhaiya Market, Hazrat Nizamuddin, New Delhi - 110013
               </p>
-              <a
-                href="https://wa.me/918802572514?text=Assalamu%20Alaikum%2C%20I%20have%20an%20inquiry%20about%20Mujahid%20Electronic%20Goods."
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-600/30 transition"
-              >
-                💬 Contact on WhatsApp
-              </a>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href="https://wa.me/918802572514?text=Assalamu%20Alaikum%2C%20I%20have%20an%20inquiry%20about%20Mujahid%20Electronic%20Goods."
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/25 border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-600/35 transition"
+                >
+                  💬 Contact 1
+                </a>
+                <a
+                  href="https://wa.me/918595431454?text=Assalamu%20Alaikum%2C%20I%20have%20an%20inquiry%20about%20Mujahid%20Electronic%20Goods."
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/25 border border-emerald-400/50 px-3 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-600/35 transition"
+                >
+                  💬 Contact 2
+                </a>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-sky-300">
@@ -49,7 +59,7 @@ export default function RootLayout({ children }) {
               <Link href="/shipping-policy" className="hover:underline">Shipping Policy</Link>
             </div>
           </div>
-          <p className="mx-auto mt-6 max-w-6xl border-t border-blue-900/40 pt-4 text-[11px] text-slate-500">
+          <p className="mx-auto mt-6 max-w-6xl border-t border-slate-700/80 pt-4 text-[11px] text-slate-400">
             © 2026 Mujahid Electronic Goods. Online payments powered by UPI &amp; Razorpay (Credit Card, Debit Card, ATM Card, UPI).
           </p>
         </footer>

@@ -35,7 +35,8 @@ import SafeImage from '@/components/SafeImage';
 import {
   ProductDetailModal,
   CustomerAuthWalletModal,
-  getPricingMeta
+  getPricingMeta,
+  getCleanWarranty
 } from '@/components/StorefrontModals';
 import AnalyticsCharts from '@/components/AnalyticsCharts';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
@@ -136,7 +137,7 @@ export default function MujahidElectronicApp() {
   const [trackNotice, setTrackNotice] = useState('');
   const [warrantySearchPhone, setWarrantySearchPhone] = useState('');
   const [isListening, setIsListening] = useState(false);
-  const [showSecretCost, setShowSecretCost] = useState(false);
+  const [showSecretCost, setShowSecretCost] = useState(true);
   const [editingProduct, setEditingProduct] = useState(null);
   const [newRawMaterial, setNewRawMaterial] = useState({ name: '', stock: '', unitCost: '', qtyPerKit: '1' });
 
@@ -163,7 +164,7 @@ export default function MujahidElectronicApp() {
   const [newProd, setNewProd] = useState({
     name: '', hi: '', ur: '', brand: '', subCategory: '', category: 'Portable PA & Mics', keywords: '',
     displayPrice: '', mrp: '', minPrice: '', costPrice: '', stock: '',
-    warranty: '6 Months Warranty', description: '', colorVariants: '',
+    warranty: '', description: '', colorVariants: '',
     is99Store: false, videoUrl: '',
     isLegacyStock: false, arrivalDate: '', image: '', images: []
   });
@@ -1272,7 +1273,7 @@ export default function MujahidElectronicApp() {
       minPrice: Math.max(0, Number(editingProduct.minPrice) || 0),
       costPrice: Math.max(0, Number(editingProduct.costPrice) || 0),
       stock: nextStock,
-      warranty: editingProduct.warranty.trim() || 'Standard Warranty',
+      warranty: editingProduct.warranty.trim(),
       description: editingProduct.description || '',
       is99Store: Boolean(editingProduct.is99Store),
       videoUrl: String(editingProduct.videoUrl || '').trim(),
@@ -1308,10 +1309,22 @@ export default function MujahidElectronicApp() {
 
   const handleDeleteSingleProduct = async (prod) => {
     if (!confirm(`Delete "${prod.name}" permanently from Website, App & Firebase?`)) return;
+    // Record short-lived tombstone so background polling never resurrects it while delete completes!
+    try {
+      const rawDel = JSON.parse(localStorage.getItem('meg_deleted_prod_ids') || '{}');
+      rawDel[String(prod.id)] = Date.now();
+      localStorage.setItem('meg_deleted_prod_ids', JSON.stringify(rawDel));
+    } catch {}
     await db.products.delete(prod.id);
-    await fetch(`/api/firebase-product?id=${encodeURIComponent(prod.id)}`, { method: 'DELETE' }).catch(() => {});
+    setProducts((prev) => prev.filter((p) => Number(p.id) !== Number(prod.id)));
+    try {
+      const res = await fetch(`/api/firebase-product?id=${encodeURIComponent(prod.id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Cloud delete returned an error.');
+      showToast?.(`Deleted "${prod.name}" from cloud & all devices.`, 'success');
+    } catch (err) {
+      showToast?.(err?.message || `Could not confirm cloud delete for "${prod.name}".`, 'error');
+    }
     await refreshAllData();
-    showToast?.(`Deleted "${prod.name}" from cloud & all devices.`, 'success');
   };
 
   // ================= ADMIN COUPON, WALLET TOPUP & REVIEW APPROVALS =================
@@ -1982,7 +1995,21 @@ export default function MujahidElectronicApp() {
   const todayUpiCollected = todayInvoices.reduce((s, i) => s + (i.paymentBreakdown?.upi ?? (i.paymentMode === 'UPI' ? i.paidAmount || 0 : 0)), 0) + todayOnlineSales;
   const todayTotalExpenses = todayExpensesList.reduce((s, e) => s + (e.amount || 0), 0);
   const netCashInGalla = todayCashCollected - todayTotalExpenses;
-  const todayNetProfit = todayInvoices.reduce((s, i) => s + (i.secretProfit || 0), 0) - todayTotalExpenses;
+  const prodCostById = useMemo(() => {
+    const m = new Map();
+    for (const p of products) m.set(Number(p.id), Number(p.costPrice) || 0);
+    return m;
+  }, [products]);
+  const todayOnlineProfit = todayOnlineOrders.reduce((sum, ord) => {
+    const itemProfit = (ord.items || []).reduce((acc, item) => {
+      const cp = prodCostById.get(Number(item.id)) || 0;
+      const sp = Number(item.displayPrice) || 0;
+      const qty = Number(item.qty) || 1;
+      return acc + (sp - cp) * qty;
+    }, 0);
+    return sum + (itemProfit - (Number(ord.discount) || 0));
+  }, 0);
+  const todayNetProfit = todayInvoices.reduce((s, i) => s + (Number(i.secretProfit) || 0), 0) + todayOnlineProfit - todayTotalExpenses;
   const totalMarketUdhaarPending = khataList.reduce((s, k) => s + (k.totalUdhaar || 0), 0);
   const lowStockProducts = products.filter(product => Number(product.stock) <= 3);
   const pendingRepairs = repairs.filter(repair => !['Delivered', 'Collected', 'Completed'].includes(repair.status));
@@ -2199,7 +2226,7 @@ export default function MujahidElectronicApp() {
       minPrice: Math.round(Number(newProd.minPrice) || Number(newProd.displayPrice)),
       costPrice: Math.round(Number(newProd.costPrice) || 0),
       stock: Math.round(Number(newProd.stock) || 0),
-      warranty: newProd.warranty || '6 Months Warranty',
+      warranty: String(newProd.warranty || '').trim(),
       description: newProd.description || '',
       is99Store: Boolean(newProd.is99Store),
       videoUrl: String(newProd.videoUrl || '').trim(),
@@ -2242,7 +2269,7 @@ export default function MujahidElectronicApp() {
     setNewProd({
       name: '', hi: '', ur: '', brand: '', subCategory: '', category: 'Portable PA & Mics', keywords: '',
       displayPrice: '', mrp: '', minPrice: '', costPrice: '', stock: '',
-      warranty: '6 Months Warranty', description: '', colorVariants: '',
+      warranty: '', description: '', colorVariants: '',
       is99Store: false, videoUrl: '', isLegacyStock: false, arrivalDate: '', image: '', images: []
     });
     await refreshAllData();
@@ -2688,9 +2715,11 @@ export default function MujahidElectronicApp() {
                                   Out of Stock
                                 </span>
                               )}
-                              <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-950/90 text-blue-300">
-                                🛡️ {prod.warranty || 'Standard'}
-                              </span>
+                              {getCleanWarranty(prod.warranty) && (
+                                <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900/90 text-sky-300 border border-sky-400/30">
+                                  🛡️ {getCleanWarranty(prod.warranty)}
+                                </span>
+                              )}
                             </div>
                             <div className="p-4">
                               <span className="text-[10px] uppercase tracking-wider font-bold text-blue-500">{prod.category}</span>
@@ -2875,14 +2904,24 @@ export default function MujahidElectronicApp() {
                 <div className="store-panel md:col-span-5 bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-3 text-xs sm:text-sm">
                   <h3 className="text-lg font-black flex items-center gap-2"><Compass className="w-5 h-5 text-blue-500" /> Visit Us</h3>
                   <p><b>Address:</b> {SHOP_CONFIG.address}</p>
-                  <a
-                    href={`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent('Assalamu Alaikum, I would like to contact Mujahid Electronic Goods.')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 mt-2"
-                  >
-                    💬 Chat on WhatsApp
-                  </a>
+                  <div className="grid grid-cols-2 gap-2 mt-2">
+                    <a
+                      href={`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent('Assalamu Alaikum, I would like to contact Mujahid Electronic Goods.')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-1.5"
+                    >
+                      💬 Contact 1
+                    </a>
+                    <a
+                      href={`https://wa.me/918595431454?text=${encodeURIComponent('Assalamu Alaikum, I would like to contact Mujahid Electronic Goods.')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-1.5"
+                    >
+                      💬 Contact 2
+                    </a>
+                  </div>
                   <a
                     href="https://www.google.com/maps/search/?api=1&query=Kanhaiya+Market+Hazrat+Nizamuddin+Delhi+110013"
                     target="_blank"
@@ -3457,6 +3496,7 @@ export default function MujahidElectronicApp() {
                       <input type="number" placeholder="Min ₹" value={newProd.minPrice} onChange={(e) => setNewProd({ ...newProd, minPrice: e.target.value })} className="min-w-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                       <input type="number" placeholder="Stock" value={newProd.stock} onChange={(e) => setNewProd({ ...newProd, stock: e.target.value })} className="min-w-0 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     </div>
+                    <input type="text" placeholder="Warranty (Optional — leave blank to hide)" value={newProd.warranty || ''} onChange={(e) => setNewProd({ ...newProd, warranty: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
                     <textarea rows={2} placeholder="Description (Optional)" value={newProd.description} onChange={(e) => setNewProd({ ...newProd, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs" />
 
                     <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
@@ -4004,28 +4044,9 @@ export default function MujahidElectronicApp() {
         )}
       </main>
 
-      {/* ==================== FOOTER & MOBILE BOTTOM NAV ==================== */}
+      {/* ==================== FLOATING CART & MOBILE BOTTOM NAV (Global footer is in layout.js) ==================== */}
       {!isAdmin && (
         <>
-          <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 py-5 px-4 pb-24 lg:pb-6">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <div>
-                <p className="font-bold text-slate-700 dark:text-slate-200">{SHOP_CONFIG.name} ({SHOP_CONFIG.brand})</p>
-                <p>{SHOP_CONFIG.address}</p>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <a
-                  href={`https://wa.me/${SHOP_CONFIG.primaryWhatsApp}?text=${encodeURIComponent('Assalamu Alaikum, I need help with Mujahid Electronic Goods.')}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 font-bold hover:bg-emerald-600/30"
-                >
-                  💬 Contact on WhatsApp
-                </a>
-              </div>
-            </div>
-          </footer>
-
           {/* FLOATING VIEW CART BAR WITH 2-3 PRODUCT THUMBNAILS */}
           {publicCart.length > 0 && !showPublicCartModal && (
             <button

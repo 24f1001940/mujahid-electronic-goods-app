@@ -14,7 +14,7 @@ export default function ShippingPolicyPage() {
           Estimated delivery timelines are 2–4 business days within Delhi NCR and 4–8 business days across India depending on courier serviceability.
         </p>
         <p className="text-sm leading-relaxed">
-          For dispatch updates, message us on <a href="https://wa.me/918802572514" target="_blank" rel="noreferrer" className="font-bold text-emerald-400 underline">WhatsApp Support</a> with your Order ID.
+          For dispatch updates, message us on WhatsApp (<a href="https://wa.me/918802572514" target="_blank" rel="noreferrer" className="font-bold text-emerald-400 underline">Contact 1</a> or <a href="https://wa.me/918595431454" target="_blank" rel="noreferrer" className="font-bold text-emerald-400 underline">Contact 2</a>) with your Order ID.
         </p>
         <Link href="/" className="inline-block pt-2 text-xs font-bold text-sky-400 hover:underline">← Back to Home</Link>
       </div>

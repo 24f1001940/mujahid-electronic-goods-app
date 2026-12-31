@@ -51,6 +51,16 @@ function ProductVideoBlock({ videoUrl, title }) {
   );
 }
 
+export function getCleanWarranty(raw) {
+  const w = String(raw || '').trim();
+  if (!w) return '';
+  const low = w.toLowerCase();
+  if (low === 'checking warranty' || low === 'standard' || low === 'standard warranty' || low === 'ask the shop') {
+    return '';
+  }
+  return w;
+}
+
 export function getPricingMeta(prod) {
   const price = Number(prod?.displayPrice) || 0;
   const mrp = Number(prod?.mrp) > price ? Number(prod.mrp) : Math.ceil((price * 1.25) / 10) * 10;
@@ -209,11 +219,13 @@ export function ProductDetailModal({
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-400 font-bold">
-                    <ShieldCheck className="w-3.5 h-3.5" /> {product.warranty || 'Standard Warranty'}
-                  </span>
+                  {getCleanWarranty(product.warranty) && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 font-bold">
+                      <ShieldCheck className="w-3.5 h-3.5" /> {getCleanWarranty(product.warranty)}
+                    </span>
+                  )}
                   {product.is99Store && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 font-black">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40 font-black">
                       🔥 ₹99 Store Deal (Orders ₹5,000+)
                     </span>
                   )}
