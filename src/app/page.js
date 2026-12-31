@@ -98,6 +98,13 @@ export default function MujahidElectronicApp() {
   const [liveCategories, setLiveCategories] = useState([]);
   const [liveCombos, setLiveCombos] = useState([]);
   const [liveBanners, setLiveBanners] = useState([]);
+  const [livePosQrs, setLivePosQrs] = useState([
+    { id: 1, label: 'Shopkeeper QR', upiId: '', imageBase64: '', updatedAt: '' },
+    { id: 2, label: 'Other QR', upiId: '', imageBase64: '', updatedAt: '' }
+  ]);
+  const [posPaymentRef, setPosPaymentRef] = useState('');
+  const [posPaymentConfirmed, setPosPaymentConfirmed] = useState(false);
+  const [posQrSavingId, setPosQrSavingId] = useState(null);
   const [selectedSubCategory, setSelectedSubCategory] = useState('');
   const [newCatName, setNewCatName] = useState('');
   const [newCatImage, setNewCatImage] = useState('');
@@ -283,6 +290,18 @@ export default function MujahidElectronicApp() {
         if (Array.isArray(pubData.banners)) {
           setLiveBanners(pubData.banners);
         }
+        if (Array.isArray(pubData.posQrs) && pubData.posQrs.length > 0) {
+          setLivePosQrs([1, 2].map((slotId) => {
+            const found = pubData.posQrs.find((q) => Number(q.id) === slotId);
+            return {
+              id: slotId,
+              label: found?.label || (slotId === 2 ? 'Other QR' : 'Shopkeeper QR'),
+              upiId: found?.upiId || '',
+              imageBase64: found?.imageBase64 || '',
+              updatedAt: found?.updatedAt || ''
+            };
+          }));
+        }
       }
       if (isAdminRef.current) {
         const ordRes = await fetch('/api/firebase-order', { cache: 'no-store' });
@@ -364,6 +383,18 @@ export default function MujahidElectronicApp() {
           if (Array.isArray(pubData.categories)) setLiveCategories(pubData.categories);
           if (Array.isArray(pubData.combos)) setLiveCombos(pubData.combos);
           if (Array.isArray(pubData.banners)) setLiveBanners(pubData.banners);
+          if (Array.isArray(pubData.posQrs) && pubData.posQrs.length > 0) {
+            setLivePosQrs([1, 2].map((slotId) => {
+              const found = pubData.posQrs.find((q) => Number(q.id) === slotId);
+              return {
+                id: slotId,
+                label: found?.label || (slotId === 2 ? 'Other QR' : 'Shopkeeper QR'),
+                upiId: found?.upiId || '',
+                imageBase64: found?.imageBase64 || '',
+                updatedAt: found?.updatedAt || ''
+              };
+            }));
+          }
           await refreshAllData();
         }
       } catch (error) {
@@ -1612,22 +1643,75 @@ export default function MujahidElectronicApp() {
   const hasValidPosPhone = custPhone.replace(/\D/g, '').length >= 10;
   const hasValidPosEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(custEmail.trim());
 
-  const activeQr = qrs.find(q => Number(q.id) === Number(selectedQrId)) || qrs[0] || {
-    name: 'Mujahid Electronic Goods',
-    upiId: '8802572514@paytm',
-    customQrImage: ''
+  const activePosQr = livePosQrs.find(q => Number(q.id) === Number(selectedQrId)) || livePosQrs[0] || {
+    id: 1,
+    label: 'Shopkeeper QR',
+    upiId: '',
+    imageBase64: ''
+  };
+  const isPosUdhaarOnly = paymentMode === 'UDHAAR' || (paidAmount === 0 && udhaarAmount > 0);
+  const canSavePosBill = cart.length > 0 && (isPosUdhaarOnly || posPaymentConfirmed);
+
+  const handleSavePosQr = async (slotId, updates = {}) => {
+    const current = livePosQrs.find((q) => Number(q.id) === Number(slotId)) || {
+      id: slotId,
+      label: slotId === 2 ? 'Other QR' : 'Shopkeeper QR',
+      upiId: '',
+      imageBase64: ''
+    };
+    const nextSlot = {
+      ...current,
+      ...updates,
+      id: Number(slotId) === 2 ? 2 : 1,
+      label: String(updates.label !== undefined ? updates.label : current.label).trim() || (slotId === 2 ? 'Other QR' : 'Shopkeeper QR'),
+      upiId: String(updates.upiId !== undefined ? updates.upiId : current.upiId).trim(),
+      imageBase64: updates.imageBase64 !== undefined ? String(updates.imageBase64 || '') : String(current.imageBase64 || '')
+    };
+    setPosQrSavingId(nextSlot.id);
+    try {
+      const res = await fetch('/api/firebase-store-meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'QR',
+          item: {
+            id: nextSlot.id,
+            title: nextSlot.label,
+            label: nextSlot.label,
+            upiId: nextSlot.upiId,
+            imageBase64: nextSlot.imageBase64
+          }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.message || 'Could not save QR slot.');
+      setLivePosQrs((prev) => prev.map((q) => Number(q.id) === nextSlot.id ? { ...nextSlot, updatedAt: new Date().toISOString() } : q));
+      showToast?.(`${nextSlot.label} saved to Firebase!`, 'success');
+    } catch (err) {
+      showToast?.(err.message || 'Failed to save QR image', 'error');
+    } finally {
+      setPosQrSavingId(null);
+    }
   };
 
-  const posDynamicQrUrl = activeQr.customQrImage
-    ? activeQr.customQrImage
-    : `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
-        `upi://pay?pa=${activeQr.upiId}&pn=${encodeURIComponent(activeQr.name)}&am=${paidAmount > 0 ? paidAmount : finalPayable}&cu=INR`
-      )}`;
+  const handlePosQrFileUpload = async (slotId, file) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 720, 0.85);
+      await handleSavePosQr(slotId, { imageBase64: compressed });
+    } catch (err) {
+      showToast?.(err.message || 'Could not read QR image', 'error');
+    }
+  };
 
   // ================= SAVE INVOICE + KHATA LEDGER =================
   const saveInvoiceToDb = async (paymentMeta = {}) => {
     if (cart.length === 0) {
       alert('Add at least 1 product to the bill first!');
+      return null;
+    }
+    if (!isPosUdhaarOnly && !posPaymentConfirmed && !paymentMeta.forceConfirmed) {
+      alert('Please confirm that the customer has completed payment (or switch to Udhaar) before saving the bill.');
       return null;
     }
     const now = new Date();
@@ -1636,6 +1720,15 @@ export default function MujahidElectronicApp() {
     const createdAt = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     const dateOnly = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
     const updatedAt = now.toISOString();
+
+    const resolvedQrLabel = paymentMeta.qrUsed
+      || (paymentMode === 'CASH' ? 'Cash at Counter'
+        : isPosUdhaarOnly ? 'Udhaar (Pay Later)'
+        : paymentMode === 'SPLIT' ? `Cash + ${activePosQr.label}`
+        : activePosQr.label);
+    const resolvedUpiRef = paymentMeta.upiRef
+      || posPaymentRef.trim()
+      || ((paymentMode === 'UPI' || paymentMode === 'SPLIT') ? (activePosQr.upiId || '') : '');
 
     const invoiceData = {
       invoiceNo,
@@ -1652,8 +1745,8 @@ export default function MujahidElectronicApp() {
       secretProfit: estimatedBillProfit,
       paymentMode: udhaarAmount > 0 && paidAmount === 0 ? 'UDHAAR' : paymentMode,
       paymentBreakdown,
-      qrUsed: paymentMeta.razorpayPaymentId ? 'Razorpay Live QR' : activeQr.name,
-      upiIdUsed: paymentMeta.razorpayPaymentId || activeQr.upiId,
+      qrUsed: resolvedQrLabel,
+      upiIdUsed: resolvedUpiRef,
       createdAt,
       createdAtIso: updatedAt,
       dateOnly,
@@ -1765,6 +1858,8 @@ export default function MujahidElectronicApp() {
     setOtherPaidInput('');
     setRzpPosQr(null);
     setRzpPosQrError('');
+    setPosPaymentRef('');
+    setPosPaymentConfirmed(false);
   };
 
   const handleGeneratePosRazorpayQr = async () => {
@@ -1851,13 +1946,14 @@ export default function MujahidElectronicApp() {
     text += `Customer: ${inv.customerName}${inv.customerPhone ? ` (${inv.customerPhone})` : ''}\n`;
     text += `--------------------------------\n`;
     inv.items.forEach((item, idx) => {
-      text += `${idx + 1}. *${item.name}* (${item.warranty || 'Standard'})\n   ${item.qty} x ₹${item.negotiatedPrice} = *₹${item.qty * item.negotiatedPrice}*\n`;
+      const cleanW = getCleanWarranty(item.warranty);
+      text += `${idx + 1}. *${item.name}*${cleanW ? ` (${cleanW})` : ''}\n   ${item.qty} x ₹${item.negotiatedPrice} = *₹${item.qty * item.negotiatedPrice}*\n`;
     });
     text += `--------------------------------\n`;
     text += `*FINAL BILL: ₹${inv.finalPayable}*\n`;
-    text += `Paid Now: *₹${inv.paidAmount}* (${inv.paymentMode})\n`;
+    text += `Paid Now: *₹${inv.paidAmount}* (${inv.paymentMode}${inv.qrUsed ? ` · ${inv.qrUsed}` : ''})\n`;
     if (inv.udhaarAmount > 0) text += `*BALANCE UDHAAR (DUE): ₹${inv.udhaarAmount}*\n`;
-    text += `Pay via UPI: *${inv.upiIdUsed}* (${inv.qrUsed})\n`;
+    if (inv.upiIdUsed) text += `UPI / Ref: *${inv.upiIdUsed}*\n`;
     text += `Thank you for shopping at Mujahid Electronic Goods!`;
     return text;
   };
@@ -3245,15 +3341,16 @@ export default function MujahidElectronicApp() {
                               onChange={(e) => {
                                 const nextMode = e.target.value;
                                 setPaymentMode(nextMode);
+                                setPosPaymentConfirmed(false);
                                 if (nextMode === 'UDHAAR') setPaidAmountInput('0');
                                 else if (nextMode !== 'SPLIT') setPaidAmountInput('');
                               }}
                               className="w-full px-2 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold"
                             >
-                              <option value="UPI">UPI QR</option>
+                              <option value="UPI">Shop / Other QR</option>
                               <option value="CASH">Pay at Shop (Cash)</option>
-                              <option value="SPLIT">Split Cash + UPI</option>
-                              <option value="UDHAAR">Full Udhaar</option>
+                              <option value="SPLIT">Split Cash + QR</option>
+                              <option value="UDHAAR">Full Udhaar (Due)</option>
                             </select>
                           </div>
                           <div>
@@ -3292,65 +3389,136 @@ export default function MujahidElectronicApp() {
                           </div>
                         )}
 
-                        {/* Razorpay Live Dynamic QR when UPI or SPLIT is selected */}
+                        {/* Shopkeeper QR / Other QR Panel (Uploaded Images — NOT Razorpay QR) */}
                         {(paymentMode === 'UPI' || paymentMode === 'SPLIT') && (
                           <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-blue-500/40 space-y-2.5">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-black text-blue-400">Razorpay Live QR</span>
-                              {rzpPosQr && <span className="text-[10px] font-bold text-cyan-400 animate-pulse">AUTO-DETECTING</span>}
+                              <span className="font-black text-blue-400">Select Payment QR (No Razorpay)</span>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                Collect ₹{paymentMode === 'SPLIT' ? (Number(upiPaidInput) || 0) : (paidAmount > 0 ? paidAmount : finalPayable)}
+                              </span>
                             </div>
-                            {rzpPosQr ? (
-                              <div className="flex items-center gap-3 bg-white dark:bg-slate-800 p-2.5 rounded-lg">
-                                <Image
-                                  src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(rzpPosQr.short_url)}`}
-                                  alt="Razorpay Live QR"
-                                  width={96}
-                                  height={96}
-                                  unoptimized
-                                  className="w-24 h-24 rounded bg-white p-1 border shrink-0"
-                                />
-                                <div className="flex-1 text-xs space-y-1">
-                                  <p className="font-black text-blue-500 text-sm">Scan to Pay ₹{rzpPosQr.amount}</p>
-                                  <p className="text-[10px] text-slate-400">Opens Razorpay UPI / GPay / PhonePe / Paytm / Cards. Bill & PDF auto-generate once paid.</p>
-                                  <button onClick={handleCancelPosRazorpayQr} className="text-[10px] font-bold text-rose-400 underline cursor-pointer">
-                                    Cancel QR
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {livePosQrs.map((slot) => {
+                                const isActive = Number(selectedQrId) === Number(slot.id);
+                                return (
+                                  <button
+                                    key={slot.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedQrId(slot.id);
+                                      setPosPaymentConfirmed(false);
+                                    }}
+                                    className={`px-2.5 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                      isActive
+                                        ? 'bg-blue-600 text-white border-blue-400 shadow'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-blue-400'
+                                    }`}
+                                  >
+                                    {slot.label || (slot.id === 2 ? 'Other QR' : 'Shopkeeper QR')}
                                   </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-center gap-3 bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                              {activePosQr.imageBase64 ? (
+                                <img
+                                  src={activePosQr.imageBase64}
+                                  alt={activePosQr.label}
+                                  className="w-36 h-36 object-contain rounded-lg bg-white p-1.5 border border-slate-300 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-36 h-36 rounded-lg border-2 border-dashed border-slate-400/60 flex flex-col items-center justify-center text-center p-2 text-[10px] text-slate-400 shrink-0">
+                                  <Upload className="w-5 h-5 mb-1 text-blue-400" />
+                                  No QR uploaded yet for {activePosQr.label}
                                 </div>
+                              )}
+                              <div className="flex-1 w-full text-xs space-y-2">
+                                <p className="font-black text-blue-500 text-sm">
+                                  {activePosQr.label}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                                  Amount to pay: <strong className="text-blue-400">₹{paymentMode === 'SPLIT' ? (Number(upiPaidInput) || 0) : (paidAmount > 0 ? paidAmount : finalPayable)}</strong>
+                                </p>
+                                {activePosQr.upiId && (
+                                  <p className="text-[10px] text-slate-400 break-all">UPI ID: <b>{activePosQr.upiId}</b></p>
+                                )}
+                                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 text-blue-500 dark:text-blue-300 font-bold text-[11px] border border-blue-500/40 cursor-pointer">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  {posQrSavingId === activePosQr.id
+                                    ? 'Uploading...'
+                                    : activePosQr.imageBase64 ? 'Change QR Image' : 'Upload QR Image'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={posQrSavingId === activePosQr.id}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (f) handlePosQrFileUpload(activePosQr.id, f);
+                                    }}
+                                  />
+                                </label>
+                                <input
+                                  type="text"
+                                  value={posPaymentRef}
+                                  onChange={(e) => setPosPaymentRef(e.target.value)}
+                                  placeholder="Optional UTR / Ref No. (printed on bill)"
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] outline-none"
+                                />
                               </div>
-                            ) : (
-                              <button
-                                onClick={handleGeneratePosRazorpayQr}
-                                disabled={rzpPosQrLoading}
-                                className="w-full bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-60"
-                              >
-                                {rzpPosQrLoading ? 'Generating Razorpay QR...' : `Generate Razorpay Live QR (₹${paymentMode === 'SPLIT' ? (Number(upiPaidInput) || 0) : (paidAmount > 0 ? paidAmount : finalPayable)})`}
-                              </button>
-                            )}
-                            {rzpPosQrStatus && <p className="text-[11px] font-bold text-cyan-400">{rzpPosQrStatus}</p>}
-                            {rzpPosQrError && <p className="text-[11px] font-bold text-rose-400">{rzpPosQrError}</p>}
+                            </div>
                           </div>
+                        )}
+
+                        {/* Payment Confirmation Gate (No accidental unpaid bill saves!) */}
+                        {isPosUdhaarOnly ? (
+                          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-[11px] font-bold text-amber-300 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                            <span>Bill will be recorded as <strong>Udhaar (Due ₹{udhaarAmount})</strong> in customer Khata.</span>
+                          </div>
+                        ) : (
+                          <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition text-xs ${
+                            posPaymentConfirmed
+                              ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-700 dark:text-emerald-200'
+                              : 'bg-rose-500/10 border-rose-500/40 text-rose-700 dark:text-rose-200'
+                          }`}>
+                            <input
+                              type="checkbox"
+                              checked={posPaymentConfirmed}
+                              onChange={(e) => setPosPaymentConfirmed(e.target.checked)}
+                              className="mt-0.5 w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
+                            />
+                            <span className="font-bold leading-snug">
+                              I confirm payment of <strong>₹{paidAmount}</strong> has been received
+                              {paymentMode === 'CASH' ? ' in Cash.' : paymentMode === 'SPLIT' ? ` (Cash + ${activePosQr.label}).` : ` via ${activePosQr.label}.`}
+                            </span>
+                          </label>
                         )}
 
                         {/* Smart Constraint-Based Action Buttons */}
                         <div className="grid grid-cols-2 gap-2 pt-1">
                           {hasValidPosPhone && (
-                            <button onClick={handleSaveAndWhatsApp} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            <button onClick={handleSaveAndWhatsApp} disabled={!canSavePosBill} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                               💬 WhatsApp Bill
                             </button>
                           )}
                           {hasValidPosEmail && (
-                            <button onClick={handleSaveAndEmail} disabled={sendingEmail} className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            <button onClick={handleSaveAndEmail} disabled={sendingEmail || !canSavePosBill} className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                               📧 {sendingEmail ? 'Sending...' : 'Email Bill'}
                             </button>
                           )}
-                          <button onClick={handleSaveAndPDF} className="bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                          <button onClick={handleSaveAndPDF} disabled={!canSavePosBill} className="bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                             📄 Save & PDF
                           </button>
-                          <button onClick={handleSaveAndPrint} className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                          <button onClick={handleSaveAndPrint} disabled={!canSavePosBill} className="bg-slate-700 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
                             🖨️ Save & Print
                           </button>
-                          <button onClick={handleSaveOnly} className="col-span-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
-                            💾 Complete & Save Bill Only
+                          <button onClick={handleSaveOnly} disabled={!canSavePosBill} className="col-span-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-xl text-xs cursor-pointer">
+                            {isPosUdhaarOnly ? '💾 Save as Udhaar Bill' : posPaymentConfirmed ? '✅ Payment Received — Save Bill' : '🔒 Confirm Payment Above to Save Bill'}
                           </button>
                         </div>
 
@@ -4005,6 +4173,92 @@ export default function MujahidElectronicApp() {
 
               {adminTab === 'backup' && (
                 <div className="space-y-5 animate-fade-in">
+                  {/* POS Counter QR Code Image Uploads (Synced with Android App) */}
+                  <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-blue-500/40 space-y-3">
+                    <div>
+                      <h3 className="font-black text-sm text-blue-400">POS Counter Payment QRs (Shopkeeper QR &amp; Other QR)</h3>
+                      <p className="text-[11px] text-slate-400">
+                        Upload QR images for in-shop POS Billing. Customer Online Orders still use Razorpay Checkout automatically.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {livePosQrs.map((slot) => (
+                        <div key={slot.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-blue-400">QR Slot {slot.id}</span>
+                            {slot.imageBase64 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSavePosQr(slot.id, { imageBase64: '' })}
+                                className="text-[10px] font-bold text-rose-400 hover:underline cursor-pointer"
+                              >
+                                Remove Image
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {slot.imageBase64 ? (
+                              <img
+                                src={slot.imageBase64}
+                                alt={slot.label}
+                                className="w-24 h-24 object-contain rounded-lg bg-white p-1 border border-slate-300 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-24 h-24 rounded-lg border-2 border-dashed border-slate-400/50 flex items-center justify-center text-[10px] text-slate-400 text-center p-1.5 shrink-0">
+                                No QR Image
+                              </div>
+                            )}
+                            <div className="flex-1 space-y-2">
+                              <input
+                                value={slot.label}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setLivePosQrs((prev) => prev.map((q) => Number(q.id) === Number(slot.id) ? { ...q, label: val } : q));
+                                }}
+                                placeholder={slot.id === 2 ? 'Other QR' : 'Shopkeeper QR'}
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 font-bold"
+                              />
+                              <input
+                                value={slot.upiId}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setLivePosQrs((prev) => prev.map((q) => Number(q.id) === Number(slot.id) ? { ...q, upiId: val } : q));
+                                }}
+                                placeholder="Optional UPI ID (e.g. name@bank)"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600"
+                              />
+                              <div className="flex flex-wrap gap-1.5">
+                                <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  {slot.imageBase64 ? 'Replace QR' : 'Upload QR'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={posQrSavingId === slot.id}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (f) handlePosQrFileUpload(slot.id, f);
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={posQrSavingId === slot.id}
+                                  onClick={() => handleSavePosQr(slot.id, { label: slot.label, upiId: slot.upiId })}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  {posQrSavingId === slot.id ? 'Saving...' : 'Save Label/UPI'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-cyan-500/35 space-y-2.5">
                       <h3 className="font-black text-sm text-blue-400">Live Firebase Cloud Sync (Mumbai)</h3>

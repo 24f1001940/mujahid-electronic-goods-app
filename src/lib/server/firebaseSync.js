@@ -70,11 +70,20 @@ export async function fetchFirestoreStoreMeta() {
   const categories = [];
   const combos = [];
   const banners = [];
+  const posQrs = [];
   for (const d of docs) {
     if (!d) continue;
     const docId = String(d._docId || '');
     const recType = String(d.recordType || '').toUpperCase();
-    if (recType === 'COMBO' || docId.startsWith('combo_')) {
+    if (recType === 'QR' || docId.startsWith('qr_')) {
+      posQrs.push({
+        id: Number(d.id) || (docId === 'qr_2' ? 2 : 1),
+        label: String(d.label || d.title || (Number(d.id) === 2 ? 'Other QR' : 'Shopkeeper QR')),
+        upiId: String(d.upiId || ''),
+        imageBase64: String(d.imageBase64 || d.customQrImage || ''),
+        updatedAt: String(d.updatedAt || '')
+      });
+    } else if (recType === 'COMBO' || docId.startsWith('combo_')) {
       combos.push({
         id: Number(d.id) || 0,
         title: String(d.title || d.name || ''),
@@ -116,7 +125,8 @@ export async function fetchFirestoreStoreMeta() {
   categories.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   combos.sort((a, b) => b.id - a.id);
   banners.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
-  return { categories, combos, banners };
+  posQrs.sort((a, b) => a.id - b.id);
+  return { categories, combos, banners, posQrs };
 }
 
 export async function upsertFirestoreMetaDoc(docId, payloadObj) {

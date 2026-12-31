@@ -194,6 +194,7 @@ export async function GET(request) {
         categories: storeMeta.categories,
         combos: storeMeta.combos,
         banners: storeMeta.banners,
+        posQrs: isAdminReq ? storeMeta.posQrs : [],
         coupons,
         qrs,
         ...customerData
