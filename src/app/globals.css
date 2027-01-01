@@ -376,8 +376,8 @@ textarea {
 /* === SMOOTH UI TRANSITIONS & ANIMATIONS === */
 @keyframes fadeSlideUp {
   from {
-    opacity: 0;
-    transform: translateY(10px);
+    opacity: 0.96;
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -386,11 +386,11 @@ textarea {
 }
 
 .animate-fade-in {
-  animation: fadeSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.22s ease-out both;
 }
 
 .catalog-card,
 .metric-card,
 .premium-panel {
-  animation: fadeSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.24s ease-out both;
 }

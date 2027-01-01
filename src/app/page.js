@@ -222,9 +222,6 @@ export default function MujahidElectronicApp() {
     setRedeemRequests(rd.filter((item) => !item.isDeleted));
     setWalletTopups(wt.filter((item) => !item.isDeleted));
     setStockMovements(sm.filter((item) => !item.isDeleted));
-    if (activeQrs.length > 0 && !activeQrs.some((qr) => Number(qr.id) === Number(selectedQrId))) {
-      setSelectedQrId(activeQrs[0].id);
-    }
 
     const savedPhone = typeof window !== 'undefined' ? localStorage.getItem('meg_customer_phone') : null;
     if (savedPhone) {
@@ -236,7 +233,7 @@ export default function MujahidElectronicApp() {
         setPublicCustomerAddress((prev) => prev || cust.address || '');
       }
     }
-  }, [selectedQrId]);
+  }, []);
 
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
@@ -2879,7 +2876,7 @@ export default function MujahidElectronicApp() {
 
             {/* PUBLIC SUB-VIEW B: TRACK ONLINE ORDER, REPAIR OR BILL */}
             {publicSection === 'track' && (
-              <div className="store-panel max-w-3xl mx-auto bg-white dark:bg-slate-800 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-lg space-y-5 animate-fade-in">
+              <div className="relative z-10 store-panel max-w-3xl mx-auto bg-white dark:bg-[#23272f] p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-600 shadow-lg space-y-5">
                 <div>
                   <h2 className="text-xl font-black">Track Your Online Order, Repair Status or Bill</h2>
                   <p className="text-xs text-slate-400 mt-1">Works across any device — enter your 10-digit mobile number or full reference (ORD-..., REP-..., MEG-...)</p>
@@ -4606,7 +4603,7 @@ export default function MujahidElectronicApp() {
           customerReviews={reviewRequests.filter(r => currentCustomer && r.customerPhone === currentCustomer.phone)}
           customerRedeems={redeemRequests.filter(rd => currentCustomer && rd.customerPhone === currentCustomer.phone)}
           wishlistProducts={products.filter(p => wishlistIds.includes(p.id))}
-          shopUpiId={activeQr.upiId}
+          shopUpiId={activePosQr?.upiId || qrs[0]?.upiId || ''}
           onClose={() => setShowCustomerModal(false)}
           onLogin={handleCustomerLogin}
           onSignup={handleCustomerSignup}
